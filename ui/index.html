@@ -494,12 +494,67 @@
       .items {
         gap: 6px;
       }
+      .chip.total {
+        color: var(--ok);
+        border-color: var(--ok);
+        font-weight: 700;
+      }
+      select {
+        font: inherit;
+        font-size: 15px;
+        padding: 5px 8px;
+        border-radius: 8px;
+        border: 1px solid var(--line);
+        background: var(--panel);
+        color: var(--text);
+        min-height: 38px;
+      }
+      .filters {
+        margin: 8px 0;
+      }
+      .filters label {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+      }
+      .filters input[type="checkbox"] {
+        width: 20px;
+        height: 20px;
+      }
+      .peek {
+        display: grid;
+        gap: 2px;
+        margin-top: 4px;
+        border-top: 1px dashed var(--line);
+        padding-top: 4px;
+      }
+      .peek[hidden] {
+        display: none;
+      }
+      .peek-row {
+        display: grid;
+        grid-template-columns: 1fr auto auto;
+        gap: 12px;
+        font-size: 14px;
+      }
+      .hist {
+        display: grid;
+        max-width: 900px;
+      }
+      .hist-row {
+        display: grid;
+        grid-template-columns: 120px 1fr auto;
+        gap: 12px;
+        padding: 4px 0;
+        border-top: 1px dashed var(--line);
+      }
     </style>
   </head>
   <body>
     <header>
       <h1>Rust 容量そうじ</h1>
       <div class="drives" id="drives"></div>
+      <span class="chip total" id="totalFreed" style="display: none"></span>
     </header>
     <main>
       <div id="message"></div>
@@ -514,6 +569,24 @@
         <div class="status muted" id="projStatus">「測る」を押すと、フォルダごとの大きさを出します。</div>
         <div class="summary" id="projSummary"></div>
         <div class="row" id="projBulk"></div>
+        <div class="row filters">
+          <label
+            >並べ方
+            <select id="projSort">
+              <option value="size">大きい順</option>
+              <option value="clean">片づけられる量の順</option>
+              <option value="old">古い順（長く触っていない）</option>
+              <option value="name">名前順</option>
+            </select></label
+          >
+          <label
+            >言語
+            <select id="projLang">
+              <option value="">すべて</option>
+            </select></label
+          >
+          <label><input type="checkbox" id="projOnlyItems" /> 片づけられるものがあるフォルダだけ出す</label>
+        </div>
         <div class="projects" id="projects"></div>
       </section>
 
@@ -567,15 +640,21 @@
       </section>
 
       <section>
-        <h2>4. Cargo のダウンロード置き場</h2>
+        <h2>4. 全体のキャッシュ</h2>
         <p class="muted">
-          すべての Rust
-          プロジェクトで共通に使う、ダウンロードした部品の置き場です。
+          すべてのプロジェクトで共通に使う、ダウンロードした部品や控えの置き場です（Rust・Python・JS・Go・Java・C#・AI のモデル）。
         </p>
         <div class="row">
           <button id="cacheBtn">大きさを測る</button>
         </div>
-        <div id="caches"></div>
+        <div class="summary" id="cacheSummary"></div>
+        <div id="caches" class="items-grid"></div>
+      </section>
+
+      <section>
+        <h2>5. 消した履歴</h2>
+        <div class="summary" id="histSummary"></div>
+        <div id="history"></div>
       </section>
     </main>
 
@@ -896,6 +975,7 @@
             path: t.path,
             mode,
             part: part ? part.name : null,
+            label: labelOf(title),
           });
           if (r.info) targets.set(t.path, r.info);
           else targets.delete(t.path);
@@ -934,7 +1014,12 @@
         const problems = [];
         for (const t of items) {
           try {
-            const r = await invoke("clean_target", { path: t.path, mode, part: null });
+            const r = await invoke("clean_target", {
+              path: t.path,
+              mode,
+              part: null,
+              label: `${t.name} の ${mode === "incremental" ? "Rust の途中の記録" : "Rust の作業フォルダ"}`,
+            });
             if (!r.info) targets.delete(t.path);
             else if (targets.has(t.path)) targets.set(t.path, r.info);
             freed += r.result.disk_freed != null && r.result.disk_freed > 0 ? r.result.disk_freed : r.result.freed;
@@ -973,6 +1058,13 @@
         return shown + (paths.length > 5 ? `<p class="muted">ほか ${paths.length - 5} か所</p>` : "");
       }
 
+      // 確認の題名から、履歴に残す名前を作る（「X」のYを消しますか？ → X の Y）
+      function labelOf(title) {
+        return title
+          .replace(/^「(.*?)」の/, "$1 の ")
+          .replace(/を(全部)?(まとめて)?消しますか？$/, "");
+      }
+
       function shortPath(full, base) {
         return full.toLowerCase().startsWith(base.toLowerCase() + "\\") ? full.slice(base.length + 1) : full;
       }
@@ -996,7 +1088,7 @@
         renderTargets();
         showWorking("消しています…");
         try {
-          const r = await invoke("clean_items", { paths: items.flatMap((it) => it.paths) });
+          const r = await invoke("clean_items", { paths: items.flatMap((it) => it.paths), label: labelOf(title) });
           const freed = r.result.disk_freed != null && r.result.disk_freed > 0 ? r.result.disk_freed : r.result.freed;
           const notes = r.skipped.map(esc);
           if (r.result.failed) {
@@ -1021,22 +1113,29 @@
         }
       }
 
-      // ---------- Cargo のダウンロード置き場 ----------
+      // ---------- 全体のキャッシュ ----------
       async function loadCaches() {
         $("cacheBtn").disabled = true;
         $("caches").innerHTML = `<p class="muted">測っています…</p>`;
         try {
-          const list = await invoke("get_cargo_caches");
-          $("caches").innerHTML = list
-            .map(
-              (c, i) => `<div class="cache">
-                <div class="head"><b>${esc(c.title)}</b><span class="size"><b>${c.exists ? size(c.bytes) : "ありません"}</b></span></div>
-                <div class="path muted">${esc(c.path)}</div>
-                <div>${esc(c.note)}</div>
-                <div class="row">${c.exists && c.bytes > 0 ? `<button class="${c.needs_net ? "danger" : ""}" data-c="${i}">${esc(c.title)}を消す（${size(c.bytes)}）</button>` : ""}</div>
-              </div>`,
-            )
-            .join("");
+          const list = await invoke("get_caches");
+          const total = list.reduce((a, c) => a + c.bytes, 0);
+          const safe = list.filter((c) => c.level === "safe").reduce((a, c) => a + c.bytes, 0);
+          $("cacheSummary").innerHTML = list.length
+            ? `<span><span class="big">${size(total)}</span>（${list.length} か所の合計）</span><span><span class="lv lv-safe">安全</span> ${size(safe)}</span>`
+            : "";
+          $("caches").innerHTML = list.length
+            ? list
+                .map(
+                  (c, i) => `<div class="item">
+                  <div class="item-head"><span><span class="lv ${LEVEL[c.level][1]}">${LEVEL[c.level][0]}</span> <b>${esc(c.tool)}</b>：${esc(c.title)} <b>${size(c.bytes)}</b></span>
+                  <button class="${c.level === "safe" ? "primary" : "danger"}" data-c="${i}">消す（${size(c.bytes)}）</button></div>
+                  <div class="muted item-note">${esc(c.note)}</div>
+                  <div class="muted item-note path">${esc(c.path)}</div>
+                </div>`,
+                )
+                .join("")
+            : `<p class="muted">キャッシュは見つかりませんでした。</p>`;
           $("caches")
             .querySelectorAll("button[data-c]")
             .forEach((b) => {
@@ -1053,27 +1152,48 @@
       $("cacheBtn").onclick = loadCaches;
 
       async function cleanCache(c) {
+        if (busy) return;
         const body = `<p>${size(c.bytes)} 減ります。</p><p>${esc(c.note)}</p><p class="muted path">${esc(c.path)}</p>`;
-        if (
-          !(await ask(
-            `「${c.title}」を消しますか？`,
-            body,
-            `消す（${size(c.bytes)}）`,
-            c.needs_net,
-          ))
-        )
-          return;
+        if (!(await ask(`「${c.tool}」の${c.title}を消しますか？`, body, `消す（${size(c.bytes)}）`, c.level !== "safe"))) return;
+        busy = true;
         showWorking("消しています…");
         try {
-          const r = await invoke("clean_cargo_cache", { key: c.key });
+          const r = await invoke("clean_cache", { key: c.key });
           showMessage(r.failed ? "warn" : "ok", resultHtml(r, c.title));
         } catch (e) {
           showMessage("bad", errText(e));
         } finally {
+          busy = false;
           hideWorking();
           afterChange();
           loadCaches();
         }
+      }
+
+      // ---------- 消した履歴 ----------
+      function fmtTime(ms) {
+        const d = new Date(ms);
+        const two = (n) => String(n).padStart(2, "0");
+        return `${d.getMonth() + 1}/${d.getDate()} ${two(d.getHours())}:${two(d.getMinutes())}`;
+      }
+
+      async function loadHistory() {
+        try {
+          const h = await invoke("get_history");
+          $("totalFreed").textContent = `これまでに空けた量 ${size(h.total)}`;
+          $("totalFreed").style.display = h.total ? "" : "none";
+          $("histSummary").innerHTML = h.times
+            ? `<span><span class="big">${size(h.total)}</span>（${h.times} 回の合計）</span>`
+            : `<span class="muted">まだ何も消していません。</span>`;
+          $("history").innerHTML = h.entries.length
+            ? `<div class="hist">${h.entries
+                .map(
+                  (e) =>
+                    `<div class="hist-row"><span class="muted">${fmtTime(e.time)}</span><span>${esc(e.label)}${e.count > 1 ? `（${e.count} か所）` : ""}</span><b>${size(e.freed)}</b></div>`,
+                )
+                .join("")}</div>`
+            : "";
+        } catch (e) {}
       }
 
       // ---------- プロジェクトの容量 ----------
@@ -1087,6 +1207,7 @@
 
       function afterChange() {
         refreshDrives();
+        loadHistory();
         if (projLoaded) loadProjects();
       }
 
@@ -1134,7 +1255,47 @@
         } catch (e) {}
       }
 
+      let lastProj = null;
+      let prefLang = "";
+      const DAY = 86400000;
+      const cleanableOf = (p) => p.items.filter((it) => it.deletable).reduce((a, it) => a + it.bytes, 0);
+
+      function viewList(all) {
+        const lang = $("projLang").value;
+        const only = $("projOnlyItems").checked;
+        const cmp = {
+          size: (a, b) => b.bytes - a.bytes,
+          clean: (a, b) => cleanableOf(b) - cleanableOf(a),
+          old: (a, b) => (a.newest || 9e15) - (b.newest || 9e15), // 中身が空（日付なし）は最後
+          name: (a, b) => a.name.localeCompare(b.name, "ja"),
+        }[$("projSort").value];
+        return all.filter((p) => (!lang || p.langs.includes(lang)) && (!only || cleanableOf(p) > 0)).sort(cmp);
+      }
+
+      function savePrefs() {
+        try {
+          localStorage.setItem(
+            "projPrefs",
+            JSON.stringify({ sort: $("projSort").value, lang: $("projLang").value, only: $("projOnlyItems").checked }),
+          );
+        } catch (e) {}
+      }
+      try {
+        const pr = JSON.parse(localStorage.getItem("projPrefs") || "{}");
+        if (pr.sort) $("projSort").value = pr.sort;
+        prefLang = pr.lang || "";
+        $("projOnlyItems").checked = !!pr.only;
+      } catch (e) {}
+      ["projSort", "projLang", "projOnlyItems"].forEach((id) => {
+        $(id).onchange = () => {
+          if (id === "projLang") prefLang = $("projLang").value;
+          savePrefs();
+          if (lastProj) renderProjects(lastProj);
+        };
+      });
+
       function renderProjects(r) {
+        lastProj = r;
         const list = r.projects;
         const total = list.reduce((a, p) => a + p.bytes, 0);
         const safeOf = (p) => p.items.filter((it) => it.level === "safe" && it.deletable);
@@ -1156,7 +1317,16 @@
             cleanItems("全プロジェクトの「安全」をまとめて消しますか？", safeAll, false);
         }
 
-        $("projects").innerHTML = list
+        const sel = $("projLang");
+        sel.innerHTML =
+          `<option value="">すべて</option>` +
+          Object.keys(langCount)
+            .sort()
+            .map((l) => `<option value="${esc(l)}">${esc(l)}</option>`)
+            .join("");
+        sel.value = langCount[prefLang] ? prefLang : "";
+        const shown = viewList(list.slice());
+        $("projects").innerHTML = shown
           .map((p, i) => {
             const cats = CATS.filter(([k]) => p[k] > 0);
             const bar = cats
@@ -1180,10 +1350,11 @@
                     : `<span class="muted path">${esc(shortPath(it.paths[0], p.path))}</span>`;
                 const btn = it.deletable
                   ? `<button class="${it.level === "safe" ? "primary" : "danger"}" data-item="${i}:${j}">${esc(it.title)}を消す（${size(it.bytes)}）</button>`
-                  : `<button data-open="${esc(it.paths[0])}">フォルダを開く</button>`;
+                  : `<span class="row">${it.kind === "view" ? `<button data-peek="${esc(it.paths[0])}">中の大きいものを見る</button>` : ""}<button data-open="${esc(it.paths[0])}">フォルダを開く</button></span>`;
                 return `<div class="item">
                   <div class="item-head"><span><span class="lv ${lvClass}">${lvLabel}</span> <b>${esc(it.title)}</b> ${size(it.bytes)} ${where}</span>${btn}</div>
                   <div class="muted item-note">${esc(it.note)}${it.restore ? `　戻し方：<code>${esc(it.restore)}</code>` : ""}</div>
+                  <div class="peek" hidden></div>
                 </div>`;
               })
               .join("");
@@ -1191,7 +1362,7 @@
             const open = openProj.has(p.path);
             return `<div class="target project ${p.rust ? "is-rust" : ""} ${open ? "open" : ""}" data-path="${esc(p.path)}">
               <div class="head">
-                <span class="name">${esc(p.name)} ${langBadges(p.langs)}</span>
+                <span class="name">${esc(p.name)} ${langBadges(p.langs)} ${p.newest && Date.now() - p.newest > 30 * DAY ? `<span class="badge">${Math.floor((Date.now() - p.newest) / DAY)}日触っていません</span>` : ""}</span>
                 <span class="size">${size(p.bytes)}</span>
               </div>
               <div class="stack">${bar}</div>
@@ -1210,11 +1381,11 @@
               </div>
             </div>`;
           })
-          .join("");
+          .join("") || `<p class="muted">条件に合うフォルダはありません。</p>`;
 
         const on = (sel, f) => $("projects").querySelectorAll(sel).forEach(f);
         on("button[data-toggle]", (b) => {
-          const p = list[+b.dataset.toggle];
+          const p = shown[+b.dataset.toggle];
           b.onclick = () => {
             const card = b.closest(".project");
             const open = card.classList.toggle("open");
@@ -1227,20 +1398,45 @@
         });
         on("button[data-item]", (b) => {
           const [i, j] = b.dataset.item.split(":").map(Number);
-          const p = list[i];
+          const p = shown[i];
           const it = p.items[j];
           b.onclick = () => cleanItems(`「${p.name}」の${it.title}を消しますか？`, [it], it.level !== "safe");
         });
         on("button[data-safe]", (b) => {
-          const p = list[+b.dataset.safe];
+          const p = shown[+b.dataset.safe];
           b.onclick = () => cleanItems(`「${p.name}」の「安全」をまとめて消しますか？`, safeOf(p), false);
+        });
+        on("button[data-peek]", (b) => {
+          b.onclick = async () => {
+            const box = b.closest(".item").querySelector(".peek");
+            if (!box.hidden) {
+              box.hidden = true;
+              b.textContent = "中の大きいものを見る";
+              return;
+            }
+            box.hidden = false;
+            b.textContent = "閉じる";
+            box.innerHTML = `<span class="muted">測っています…</span>`;
+            try {
+              const rows = await invoke("top_entries", { path: b.dataset.peek });
+              box.innerHTML =
+                rows
+                  .map(
+                    (e) =>
+                      `<div class="peek-row"><span class="path">${esc(e.name)}${e.is_dir ? "（フォルダ）" : ""}</span><span class="muted">${when(e.newest)}</span><b>${size(e.bytes)}</b></div>`,
+                  )
+                  .join("") || `<span class="muted">空のフォルダです</span>`;
+            } catch (e) {
+              box.innerHTML = `<span class="muted">${errText(e)}</span>`;
+            }
+          };
         });
         on("button[data-open]", (b) => {
           b.onclick = () => invoke("open_folder", { path: b.dataset.open }).catch((e) => showMessage("bad", errText(e)));
         });
         on("button[data-proj]", (b) => {
           b.onclick = () =>
-            invoke("open_folder", { path: list[+b.dataset.proj].path }).catch((e) => showMessage("bad", errText(e)));
+            invoke("open_folder", { path: shown[+b.dataset.proj].path }).catch((e) => showMessage("bad", errText(e)));
         });
       }
 
@@ -1249,6 +1445,8 @@
         const s = await invoke("get_settings");
         renderRoots(s);
         renderProjDir(s);
+        loadHistory();
+        loadCaches();
         renderTargets();
         refreshDrives();
         loadProjects();

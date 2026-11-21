@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod caches;
 mod fsops;
+mod history;
 mod kinds;
 mod procs;
 mod projects;
@@ -36,12 +38,13 @@ fn default_projects_dir() -> String {
     std::env::var_os("USERPROFILE").map(|h| PathBuf::from(h).display().to_string()).unwrap_or_default()
 }
 
+/// 設定と履歴の置き場（%APPDATA%\rust-cleaner）
+fn data_dir() -> PathBuf {
+    std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("rust-cleaner")
+}
+
 fn settings_path() -> PathBuf {
-    std::env::var_os("APPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir)
-        .join("rust-cleaner")
-        .join("settings.json")
+    data_dir().join("settings.json")
 }
 
 #[cfg(windows)]
@@ -175,7 +178,12 @@ fn item_busy_reason(path: &Path, kind: Kind) -> Option<String> {
 
 /// 一覧で「消せる」と出したものを消す
 #[tauri::command]
-async fn clean_items(app: AppHandle, shared: State<'_, Shared>, paths: Vec<String>) -> Result<ItemsReply, String> {
+async fn clean_items(
+    app: AppHandle,
+    shared: State<'_, Shared>,
+    paths: Vec<String>,
+    label: Option<String>,
+) -> Result<ItemsReply, String> {
     let allowed: Vec<(PathBuf, Option<Kind>)> = {
         let a = shared.allowed.lock().unwrap();
         paths.iter().map(|p| (PathBuf::from(p), a.get(&key(Path::new(p))).copied())).collect()
@@ -203,7 +211,9 @@ async fn clean_items(app: AppHandle, shared: State<'_, Shared>, paths: Vec<Strin
             ok.push(p);
         }
         let drive = ok.first().cloned().unwrap_or_default();
+        let count = ok.len();
         let result = run_clean(&app, ok, &drive);
+        history::add(label.as_deref().unwrap_or("片づけ"), freed_of(&result), count);
         Ok(ItemsReply { result, skipped })
     })
     .await
@@ -410,6 +420,14 @@ fn run_clean(app: &AppHandle, dirs: Vec<PathBuf>, drive_of: &Path) -> CleanResul
     }
 }
 
+/// 空いた量（ドライブで測れた量を優先。ほかの書き込みで減ったときはファイルの合計）
+fn freed_of(r: &CleanResult) -> u64 {
+    match r.disk_freed {
+        Some(d) if d > 0 => d as u64,
+        _ => r.freed,
+    }
+}
+
 #[derive(Serialize)]
 struct CleanReply {
     result: CleanResult,
@@ -425,6 +443,7 @@ async fn clean_target(
     path: String,
     mode: String,
     part: Option<String>,
+    label: Option<String>,
 ) -> Result<CleanReply, String> {
     let target = PathBuf::from(&path);
     if !shared.found.lock().unwrap().contains(&key(&target)) || !scan::is_cargo_target(&target) {
@@ -448,7 +467,9 @@ async fn clean_target(
             "all" => vec![target.clone()],
             _ => return Err("消し方が分かりません".into()),
         };
+        let count = dirs.len();
         let result = run_clean(&app, dirs, &target);
+        history::add(label.as_deref().unwrap_or("Rust の作業フォルダ"), freed_of(&result), count);
         let info = if target.is_dir() { Some(scan::inspect(&target)) } else { None };
         Ok(CleanReply { result, info })
     })
@@ -465,116 +486,91 @@ fn open_folder(path: String) -> Result<(), String> {
     std::process::Command::new("explorer.exe").arg(&p).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
-// ---------- Cargo のダウンロード置き場 ----------
+// ---------- 全体のキャッシュ ----------
 
-fn cargo_home() -> PathBuf {
-    std::env::var_os("CARGO_HOME").map(PathBuf::from).unwrap_or_else(|| {
-        std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_default().join(".cargo")
-    })
-}
-
-struct CacheDef {
-    key: &'static str,
-    rel: &'static str,
-    title: &'static str,
-    note: &'static str,
-    needs_net: bool,
-}
-
-const CACHES: &[CacheDef] = &[
-    CacheDef {
-        key: "registry-src",
-        rel: "registry\\src",
-        title: "展開した部品のソース",
-        note: "ダウンロード済みの部品を広げたもの。消しても、次のビルドで手元の圧縮ファイルから自動で戻ります（ネットは要りません）",
-        needs_net: false,
-    },
-    CacheDef {
-        key: "git-checkouts",
-        rel: "git\\checkouts",
-        title: "Git から取った部品の展開",
-        note: "Git から取った部品を広げたもの。消しても、次のビルドで手元から自動で戻ります（ネットは要りません）",
-        needs_net: false,
-    },
-    CacheDef {
-        key: "registry-cache",
-        rel: "registry\\cache",
-        title: "ダウンロードした部品（.crate）",
-        note: "消すと、次のビルドでネットからダウンロードし直します。ネットが無いとビルドできなくなります",
-        needs_net: true,
-    },
-    CacheDef {
-        key: "git-db",
-        rel: "git\\db",
-        title: "Git から取った部品の元",
-        note: "消すと、次のビルドでネットからダウンロードし直します。ネットが無いとビルドできなくなります",
-        needs_net: true,
-    },
-];
-
-#[derive(Serialize)]
-struct CacheInfo {
-    key: String,
-    path: String,
-    title: String,
-    note: String,
-    needs_net: bool,
-    bytes: u64,
-    exists: bool,
+#[tauri::command]
+async fn get_caches() -> Result<Vec<caches::CacheInfo>, String> {
+    tauri::async_runtime::spawn_blocking(caches::list).await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-async fn get_cargo_caches() -> Result<Vec<CacheInfo>, String> {
-    tauri::async_runtime::spawn_blocking(|| {
-        let home = cargo_home();
-        CACHES
-            .iter()
-            .map(|c| {
-                let p = home.join(c.rel);
-                CacheInfo {
-                    key: c.key.into(),
-                    path: p.display().to_string(),
-                    title: c.title.into(),
-                    note: c.note.into(),
-                    needs_net: c.needs_net,
-                    bytes: fsops::measure(&p).bytes,
-                    exists: p.is_dir(),
-                }
-            })
-            .collect()
+async fn clean_cache(app: AppHandle, key: String) -> Result<CleanResult, String> {
+    let (def, dir) = caches::find(&key).ok_or("知らない置き場です")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Some(why) = caches::busy_reason(def, &dir) {
+            return Err(why);
+        }
+        let result = run_clean(&app, vec![dir.clone()], &dir);
+        history::add(&format!("{} の {}", def.tool, def.title), freed_of(&result), 1);
+        Ok(result)
     })
     .await
-    .map_err(|e| e.to_string())
+    .map_err(|e| e.to_string())?
 }
 
+// ---------- 消した履歴 ----------
+
 #[tauri::command]
-async fn clean_cargo_cache(app: AppHandle, key: String) -> Result<CleanResult, String> {
-    let def = CACHES.iter().find(|c| c.key == key).ok_or("知らない置き場です")?;
-    let home = cargo_home();
-    let dir = home.join(def.rel);
+fn get_history() -> history::History {
+    history::read(100)
+}
+
+// ---------- 「見るだけ」のフォルダの中身 ----------
+
+#[derive(Serialize)]
+struct Entry {
+    name: String,
+    path: String,
+    bytes: u64,
+    is_dir: bool,
+    newest: i64,
+}
+
+/// フォルダの直下を大きい順に（読むだけ）。置き場の中だけ
+#[tauri::command]
+async fn top_entries(path: String) -> Result<Vec<Entry>, String> {
+    let dir = PathBuf::from(&path);
+    let base = PathBuf::from(load_settings().projects_dir);
+    if !under(&dir, &base) || !dir.is_dir() {
+        return Err("プロジェクトの置き場の中のフォルダではありません".into());
+    }
     tauri::async_runtime::spawn_blocking(move || {
-        let running: Vec<String> = procs::list()
-            .into_iter()
-            .map(|p| p.name)
-            .filter(|n| {
-                let n = n.to_lowercase();
-                n == "cargo.exe" || n == "rustc.exe"
+        use rayon::prelude::*;
+        let rd = fs::read_dir(&dir).map_err(|e| e.to_string())?;
+        let entries: Vec<_> = rd.flatten().collect();
+        let mut out: Vec<Entry> = entries
+            .par_iter()
+            .filter_map(|e| {
+                let ft = e.file_type().ok()?;
+                if ft.is_symlink() {
+                    return None;
+                }
+                let p = e.path();
+                let (bytes, newest) = if ft.is_dir() {
+                    let m = fsops::measure(&p);
+                    (m.bytes, m.newest)
+                } else {
+                    let md = e.metadata().ok()?;
+                    let t = md
+                        .modified()
+                        .ok()
+                        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                        .map(|d| d.as_millis() as i64)
+                        .unwrap_or(0);
+                    (md.len(), t)
+                };
+                Some(Entry {
+                    name: e.file_name().to_string_lossy().into_owned(),
+                    path: p.display().to_string(),
+                    bytes,
+                    is_dir: ft.is_dir(),
+                    newest,
+                })
             })
-            .collect::<HashSet<_>>()
-            .into_iter()
             .collect();
-        if !running.is_empty() {
-            return Err(format!(
-                "cargo が動いています（{}）。ビルドが終わってからもう一度押してください",
-                running.join("、")
-            ));
-        }
-        if let Ok(f) = fs::OpenOptions::new().read(true).write(true).open(home.join(".package-cache")) {
-            if let Err(fs::TryLockError::WouldBlock) = f.try_lock() {
-                return Err("cargo がダウンロード置き場を使っています。終わってからもう一度押してください".into());
-            }
-        }
-        Ok(run_clean(&app, vec![dir], &home))
+        out.sort_by(|a, b| b.bytes.cmp(&a.bytes));
+        out.truncate(15);
+        Ok(out)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -612,8 +608,10 @@ fn main() {
             cancel_scan,
             clean_target,
             open_folder,
-            get_cargo_caches,
-            clean_cargo_cache,
+            get_caches,
+            clean_cache,
+            get_history,
+            top_entries,
             clean_items,
             drives_free,
         ])
