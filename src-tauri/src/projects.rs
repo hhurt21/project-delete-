@@ -15,6 +15,8 @@ struct Hit {
     kind: Kind,
     path: PathBuf,
     bytes: u64,
+    /// 中で一番新しいファイルの時刻（ミリ秒・分からなければ 0）
+    newest: i64,
 }
 
 #[derive(Default)]
@@ -67,10 +69,10 @@ fn tally_kind(p: &Path, kind: Kind) -> Tally {
             for inc in incremental_dirs(p) {
                 let bytes = measure(&inc).bytes;
                 if bytes > 0 {
-                    t.hits.push(Hit { kind: Kind::RustIncremental, path: inc, bytes });
+                    t.hits.push(Hit { kind: Kind::RustIncremental, path: inc, bytes, newest: 0 });
                 }
             }
-            t.hits.push(Hit { kind, path: p.to_path_buf(), bytes: info.bytes });
+            t.hits.push(Hit { kind, path: p.to_path_buf(), bytes: info.bytes, newest: info.newest });
         }
         _ => {
             let m = measure(p);
@@ -80,7 +82,7 @@ fn tally_kind(p: &Path, kind: Kind) -> Tally {
                 t.other = m.bytes;
             }
             t.newest = m.newest;
-            t.hits.push(Hit { kind, path: p.to_path_buf(), bytes: m.bytes });
+            t.hits.push(Hit { kind, path: p.to_path_buf(), bytes: m.bytes, newest: m.newest });
         }
     }
     t
@@ -97,7 +99,7 @@ fn tally_dir(p: &Path, name: &str, in_view: bool) -> Tally {
     let view_here = !in_view && kinds::is_view_name(name);
     let mut t = tally(p, in_view || view_here);
     if view_here && t.plain >= VIEW_MIN {
-        t.hits.push(Hit { kind: Kind::View, path: p.to_path_buf(), bytes: t.plain });
+        t.hits.push(Hit { kind: Kind::View, path: p.to_path_buf(), bytes: t.plain, newest: t.newest });
     }
     t
 }
@@ -138,24 +140,68 @@ pub struct Item {
     pub restore: Option<String>,
     pub paths: Vec<String>,
     pub bytes: u64,
+    /// 中で一番新しいファイルの時刻（Rust の作業フォルダなら最後のビルド）。0 は不明
+    pub newest: i64,
     /// false のときはボタンを出さない（見るだけ・戻し方が見つからない）
     pub deletable: bool,
+    /// target 以外の作業フォルダの名前が出てくるスクリプト・設定（プロジェクトからの場所）
+    pub used_by: Vec<String>,
+}
+
+/// プロジェクトの中のスクリプト・設定から、name が書かれているファイルを探す（3段まで・最大3件）
+fn used_by(project: &Path, name: &str) -> Vec<String> {
+    const EXTS: &[&str] = &["ps1", "bat", "cmd", "sh", "toml", "json", "md", "yml", "yaml", "py", "rs"];
+    let mut out = Vec::new();
+    let mut stack = vec![(project.to_path_buf(), 0)];
+    while let Some((dir, depth)) = stack.pop() {
+        let Ok(rd) = fs::read_dir(&dir) else { continue };
+        for e in rd.flatten() {
+            let Ok(ft) = e.file_type() else { continue };
+            let fname = e.file_name().to_string_lossy().to_lowercase();
+            if ft.is_dir() {
+                let skip = fname.starts_with("target") || matches!(fname.as_str(), "node_modules" | ".git" | ".venv" | "venv");
+                if !skip && depth < 3 && !ft.is_symlink() {
+                    stack.push((e.path(), depth + 1));
+                }
+                continue;
+            }
+            let ext = fname.rsplit('.').next().unwrap_or("");
+            if !EXTS.contains(&ext) || fname == ".gitignore" || e.metadata().map(|m| m.len() > 1_000_000).unwrap_or(true) {
+                continue;
+            }
+            if fs::read_to_string(e.path()).is_ok_and(|txt| txt.contains(name)) {
+                let rel = e.path().strip_prefix(project).map(|r| r.display().to_string()).unwrap_or_default();
+                out.push(rel);
+                if out.len() >= 3 {
+                    return out;
+                }
+            }
+        }
+    }
+    out.sort();
+    out
 }
 
 fn items_of(hits: Vec<Hit>) -> Vec<Item> {
-    // (種類, 消せるか, 戻し方) ごとにまとめる。「見るだけ」は1つずつ
-    let mut groups: BTreeMap<(Kind, bool, Option<String>, String), (Vec<String>, u64)> = BTreeMap::new();
+    // (種類, 消せるか, 戻し方) ごとにまとめる。「見るだけ」と Rust の作業フォルダは1つずつ
+    // （target・target-slim など用途が違うので、別々に選んで消せるようにする）
+    let mut groups: BTreeMap<(Kind, bool, Option<String>, String), (Vec<String>, u64, i64)> = BTreeMap::new();
     for h in hits {
         let restore = kinds::restore(h.kind, &h.path);
         let deletable = kinds::deletable(h.kind, &h.path);
-        let solo = if h.kind == Kind::View { h.path.display().to_string() } else { String::new() };
+        let solo = if matches!(h.kind, Kind::View | Kind::RustTarget) {
+            h.path.display().to_string()
+        } else {
+            String::new()
+        };
         let g = groups.entry((h.kind, deletable, restore, solo)).or_default();
         g.0.push(h.path.display().to_string());
         g.1 += h.bytes;
+        g.2 = g.2.max(h.newest);
     }
     let mut items: Vec<Item> = groups
         .into_iter()
-        .map(|((kind, deletable, restore, _), (mut paths, bytes))| {
+        .map(|((kind, deletable, restore, _), (mut paths, bytes, newest))| {
             paths.sort();
             let info = kinds::info(kind);
             let note = if !deletable && kind != Kind::View {
@@ -163,7 +209,7 @@ fn items_of(hits: Vec<Hit>) -> Vec<Item> {
             } else {
                 info.note
             };
-            Item { kind, level: info.level, lang: info.lang, title: info.title, note, restore, paths, bytes, deletable }
+            Item { kind, level: info.level, lang: info.lang, title: info.title, note, restore, paths, bytes, newest, deletable, used_by: Vec::new() }
         })
         .collect();
     items.sort_by(|a, b| a.level.cmp(&b.level).then(b.bytes.cmp(&a.bytes)));
@@ -222,7 +268,20 @@ pub fn list(dir: &Path) -> Result<ProjectsReply, String> {
                 git: t.git,
                 other: t.other,
                 newest: t.newest,
-                items: items_of(t.hits),
+                items: items_of(t.hits)
+                    .into_iter()
+                    .map(|mut it| {
+                        // target 以外の名前（target-slim など）は、何に使っているかの手がかりを探す
+                        if it.kind == Kind::RustTarget {
+                            if let Some(name) = Path::new(&it.paths[0]).file_name().map(|n| n.to_string_lossy().into_owned()) {
+                                if !name.eq_ignore_ascii_case("target") {
+                                    it.used_by = used_by(&p, &name);
+                                }
+                            }
+                        }
+                        it
+                    })
+                    .collect(),
             }
         })
         .collect();
