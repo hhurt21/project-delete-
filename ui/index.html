@@ -1348,11 +1348,17 @@
                   it.paths.length > 1
                     ? `<span class="muted">（${it.paths.length} か所）</span>`
                     : `<span class="muted path">${esc(shortPath(it.paths[0], p.path))}</span>`;
+                const isTarget = it.kind === "rust_target";
+                const folder = isTarget ? it.paths[0].split("\\").pop() : "";
+                const title = isTarget ? `Rust の作業フォルダ（${folder}）` : it.title;
+                // 確認の窓・履歴にも、消すフォルダの名前を出す
+                it.title = title;
                 const btn = it.deletable
-                  ? `<button class="${it.level === "safe" ? "primary" : "danger"}" data-item="${i}:${j}">${esc(it.title)}を消す（${size(it.bytes)}）</button>`
+                  ? `<button class="${it.level === "safe" ? "primary" : "danger"}" data-item="${i}:${j}">${esc(isTarget ? folder : it.title)}を消す（${size(it.bytes)}）</button>`
                   : `<span class="row">${it.kind === "view" ? `<button data-peek="${esc(it.paths[0])}">中の大きいものを見る</button>` : ""}<button data-open="${esc(it.paths[0])}">フォルダを開く</button></span>`;
                 return `<div class="item">
-                  <div class="item-head"><span><span class="lv ${lvClass}">${lvLabel}</span> <b>${esc(it.title)}</b> ${size(it.bytes)} ${where}</span>${btn}</div>
+                  <div class="item-head"><span><span class="lv ${lvClass}">${lvLabel}</span> <b>${esc(title)}</b> ${size(it.bytes)} ${isTarget ? "" : where}</span>${btn}</div>
+                  ${isTarget ? `<div class="item-note">最後のビルド：${when(it.newest)}${folder.toLowerCase() === "target" ? "（ふだん使う作業フォルダ）" : it.used_by.length ? `　使われている所：${it.used_by.map((u) => `<code>${esc(u)}</code>`).join(" ")}` : "　<b>どのスクリプト・設定からも使われていません</b>（試しに作ったものかもしれません）"}</div>` : ""}
                   <div class="muted item-note">${esc(it.note)}${it.restore ? `　戻し方：<code>${esc(it.restore)}</code>` : ""}</div>
                   <div class="peek" hidden></div>
                 </div>`;
