@@ -87,16 +87,6 @@ const DEFS: &[PcDef] = &[
         procs: &[],
     },
     PcDef {
-        key: "amd-installer",
-        group: "Windows",
-        title: "AMD のドライバーを入れたときの残り（C:\\AMD）",
-        note: "ドライバーを入れるときに広げたファイルです。入れ終わったら要りません。入れ直すときは公式サイトからまたダウンロードします",
-        level: Level::Safe,
-        how: How::Contents { older_days: 0 },
-        paths: || vec![PathBuf::from("C:\\AMD")],
-        procs: &[],
-    },
-    PcDef {
         key: "chrome",
         group: "ブラウザー",
         title: "Chrome の控え",
