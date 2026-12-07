@@ -4,6 +4,7 @@ mod caches;
 mod fsops;
 mod history;
 mod kinds;
+mod pcclean;
 mod procs;
 mod projects;
 mod scan;
@@ -526,7 +527,41 @@ struct Entry {
     newest: i64,
 }
 
-/// フォルダの直下を大きい順に（読むだけ）。置き場の中だけ
+/// フォルダの直下を大きい順に（読むだけ）
+fn entries_of(dir: &Path, limit: usize) -> Result<Vec<Entry>, String> {
+    use rayon::prelude::*;
+    let rd = fs::read_dir(dir).map_err(|e| e.to_string())?;
+    let entries: Vec<_> = rd.flatten().collect();
+    let mut out: Vec<Entry> = entries
+        .par_iter()
+        .filter_map(|e| {
+            let ft = e.file_type().ok()?;
+            if ft.is_symlink() {
+                return None;
+            }
+            let p = e.path();
+            let (bytes, newest) = if ft.is_dir() {
+                let m = fsops::measure(&p);
+                (m.bytes, m.newest)
+            } else {
+                let md = e.metadata().ok()?;
+                (md.len(), fsops::mtime_ms(&md))
+            };
+            Some(Entry {
+                name: e.file_name().to_string_lossy().into_owned(),
+                path: p.display().to_string(),
+                bytes,
+                is_dir: ft.is_dir(),
+                newest,
+            })
+        })
+        .collect();
+    out.sort_by(|a, b| b.bytes.cmp(&a.bytes));
+    out.truncate(limit);
+    Ok(out)
+}
+
+/// 「見るだけ」のフォルダの中身。置き場の中だけ
 #[tauri::command]
 async fn top_entries(path: String) -> Result<Vec<Entry>, String> {
     let dir = PathBuf::from(&path);
@@ -534,43 +569,129 @@ async fn top_entries(path: String) -> Result<Vec<Entry>, String> {
     if !under(&dir, &base) || !dir.is_dir() {
         return Err("プロジェクトの置き場の中のフォルダではありません".into());
     }
+    tauri::async_runtime::spawn_blocking(move || entries_of(&dir, 15)).await.map_err(|e| e.to_string())?
+}
+
+// ---------- 大きいフォルダを探す（ドライブ全体・読むだけ） ----------
+
+#[derive(Serialize)]
+struct DriveEntries {
+    path: String,
+    /// このフォルダ全体の大きさ
+    bytes: u64,
+    entries: Vec<Entry>,
+    seconds: f64,
+}
+
+#[tauri::command]
+async fn drive_entries(path: String) -> Result<DriveEntries, String> {
+    let dir = PathBuf::from(&path);
+    let on_fixed = fixed_drives().iter().any(|d| key(&dir).starts_with(&key(Path::new(d))));
+    if !on_fixed || !dir.is_dir() {
+        return Err("PC の中のフォルダではありません".into());
+    }
     tauri::async_runtime::spawn_blocking(move || {
-        use rayon::prelude::*;
-        let rd = fs::read_dir(&dir).map_err(|e| e.to_string())?;
-        let entries: Vec<_> = rd.flatten().collect();
-        let mut out: Vec<Entry> = entries
-            .par_iter()
-            .filter_map(|e| {
-                let ft = e.file_type().ok()?;
-                if ft.is_symlink() {
-                    return None;
-                }
-                let p = e.path();
-                let (bytes, newest) = if ft.is_dir() {
-                    let m = fsops::measure(&p);
-                    (m.bytes, m.newest)
-                } else {
-                    let md = e.metadata().ok()?;
-                    let t = md
-                        .modified()
-                        .ok()
-                        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                        .map(|d| d.as_millis() as i64)
-                        .unwrap_or(0);
-                    (md.len(), t)
-                };
-                Some(Entry {
-                    name: e.file_name().to_string_lossy().into_owned(),
-                    path: p.display().to_string(),
-                    bytes,
-                    is_dir: ft.is_dir(),
-                    newest,
-                })
-            })
-            .collect();
-        out.sort_by(|a, b| b.bytes.cmp(&a.bytes));
-        out.truncate(15);
-        Ok(out)
+        let started = Instant::now();
+        let mut all = entries_of(&dir, usize::MAX)?;
+        let bytes = all.iter().map(|e| e.bytes).sum();
+        all.truncate(25);
+        Ok(DriveEntries { path: dir.display().to_string(), bytes, entries: all, seconds: started.elapsed().as_secs_f64() })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// よく使う場所（ドライブ・ユーザーのフォルダ・ダウンロードなど）
+#[derive(Serialize)]
+struct Place {
+    label: String,
+    path: String,
+}
+
+#[tauri::command]
+fn drive_places() -> Vec<Place> {
+    let mut out: Vec<Place> = fixed_drives().into_iter().map(|d| Place { label: format!("{} ドライブ", d.trim_end_matches(['\\', ':'])), path: d }).collect();
+    let env = |n: &str| std::env::var_os(n).map(PathBuf::from);
+    if let Some(h) = env("USERPROFILE") {
+        out.push(Place { label: "ユーザーのフォルダ".into(), path: h.display().to_string() });
+        out.push(Place { label: "ダウンロード".into(), path: h.join("Downloads").display().to_string() });
+    }
+    if let Some(l) = env("LOCALAPPDATA") {
+        out.push(Place { label: "アプリの置き場（Local）".into(), path: l.display().to_string() });
+    }
+    if let Some(r) = env("APPDATA") {
+        out.push(Place { label: "アプリの置き場（Roaming）".into(), path: r.display().to_string() });
+    }
+    out.retain(|p| Path::new(&p.path).is_dir());
+    out
+}
+
+/// Windows の設定画面・ディスク クリーンアップを開く（決まったものだけ）
+#[tauri::command]
+fn open_system(page: String) -> Result<(), String> {
+    let (exe, arg) = match page.as_str() {
+        "cleanmgr" => ("cleanmgr.exe", None),
+        "storage" => ("explorer.exe", Some("ms-settings:storagesense")),
+        "apps" => ("explorer.exe", Some("ms-settings:appsfeatures")),
+        "recycle" => ("explorer.exe", Some("shell:RecycleBinFolder")),
+        _ => return Err("知らない画面です".into()),
+    };
+    let mut c = std::process::Command::new(exe);
+    if let Some(a) = arg {
+        c.arg(a);
+    }
+    c.spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
+// ---------- PC 全体のそうじ ----------
+
+#[tauri::command]
+async fn get_pc_items() -> Result<Vec<pcclean::PcItem>, String> {
+    tauri::async_runtime::spawn_blocking(pcclean::list).await.map_err(|e| e.to_string())
+}
+
+fn total_free() -> Option<u64> {
+    let v: Vec<u64> = fixed_drives().iter().filter_map(|d| fsops::free_space(Path::new(d))).collect();
+    (!v.is_empty()).then(|| v.iter().sum())
+}
+
+#[tauri::command]
+async fn clean_pc(app: AppHandle, key: String) -> Result<CleanResult, String> {
+    let def = pcclean::find(&key).ok_or("知らない場所です")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Some(why) = pcclean::busy_reason(def) {
+            return Err(why);
+        }
+        // ごみ箱はドライブをまたぐので、すべてのドライブの空きで測る
+        let before = total_free();
+        let prog = fsops::Progress::default();
+        if def.how == pcclean::How::RecycleBin {
+            let (bytes, _) = pcclean::recycle_bin_size();
+            pcclean::empty_recycle_bin()?;
+            prog.freed.store(bytes, Ordering::Relaxed);
+        } else {
+            let done = AtomicBool::new(false);
+            std::thread::scope(|sc| {
+                sc.spawn(|| {
+                    while !done.load(Ordering::Relaxed) {
+                        let _ = app.emit("clean-progress", prog.freed.load(Ordering::Relaxed));
+                        std::thread::sleep(Duration::from_millis(250));
+                    }
+                });
+                pcclean::clean(def, &prog);
+                done.store(true, Ordering::Relaxed);
+            });
+        }
+        let after = total_free();
+        let first_error = prog.first_error.lock().unwrap().clone();
+        let result = CleanResult {
+            freed: prog.freed.load(Ordering::Relaxed),
+            disk_freed: before.zip(after).map(|(b, a)| a as i64 - b as i64),
+            failed: prog.failed.load(Ordering::Relaxed),
+            first_error,
+        };
+        history::add(&format!("{} の {}", def.group, def.title), freed_of(&result), 1);
+        Ok(result)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -614,6 +735,11 @@ fn main() {
             top_entries,
             clean_items,
             drives_free,
+            drive_entries,
+            drive_places,
+            open_system,
+            get_pc_items,
+            clean_pc,
         ])
         .run(tauri::generate_context!())
         .expect("起動できませんでした");

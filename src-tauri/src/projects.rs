@@ -46,13 +46,7 @@ impl Tally {
     }
 }
 
-fn mtime_ms(md: &fs::Metadata) -> i64 {
-    md.modified()
-        .ok()
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
-}
+use crate::fsops::mtime_ms;
 
 /// 種類の分かったフォルダを数える（中には入らない）
 fn tally_kind(p: &Path, kind: Kind) -> Tally {
