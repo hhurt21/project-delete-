@@ -19,11 +19,14 @@ impl Measure {
     }
 }
 
-fn mtime_ms(m: &fs::Metadata) -> i64 {
+/// 更新時刻（ミリ秒）。分からないときと、未来の日付（時計の狂ったファイル）は 0
+pub fn mtime_ms(m: &fs::Metadata) -> i64 {
+    let now = std::time::SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
     m.modified()
         .ok()
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
         .map(|d| d.as_millis() as i64)
+        .filter(|&t| t <= now + 86_400_000)
         .unwrap_or(0)
 }
 
@@ -85,6 +88,17 @@ fn remove_file_force(path: &Path) -> std::io::Result<()> {
             fs::remove_file(path)
         }
         r => r,
+    }
+}
+
+/// ファイルを1つ消して数える
+pub fn remove_file_counted(path: &Path, p: &Progress) {
+    let len = fs::symlink_metadata(path).map(|m| m.len()).unwrap_or(0);
+    match remove_file_force(path) {
+        Ok(()) => {
+            p.freed.fetch_add(len, Ordering::Relaxed);
+        }
+        Err(e) => p.fail(path, &e),
     }
 }
 

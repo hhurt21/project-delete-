@@ -531,6 +531,43 @@
       .peek[hidden] {
         display: none;
       }
+      .drill-row {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 150px 90px auto;
+        gap: 12px;
+        align-items: center;
+        padding: 4px 0;
+        border-top: 1px dashed var(--line);
+      }
+      .drill-name {
+        display: grid;
+        gap: 2px;
+        min-width: 0;
+      }
+      .drill-name .path {
+        overflow-wrap: anywhere;
+      }
+      .drill-bar {
+        height: 6px;
+        border-radius: 3px;
+        background: var(--line);
+        overflow: hidden;
+      }
+      .drill-bar span {
+        display: block;
+        height: 100%;
+        background: var(--accent);
+      }
+      .drill-hint {
+        font-size: 13px;
+        color: var(--muted);
+      }
+      .crumbs {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        align-items: center;
+      }
       .peek-row {
         display: grid;
         grid-template-columns: 1fr auto auto;
@@ -560,7 +597,37 @@
       <div id="message"></div>
 
       <section>
-        <h2>1. プロジェクトの容量</h2>
+        <h2>1. PC 全体のそうじ</h2>
+        <p class="muted">
+          一時ファイル・ブラウザーの控え・ゲームのシェーダーの控え・ごみ箱など、プロジェクトの外で溜まるものです。
+        </p>
+        <div class="row">
+          <button class="primary" id="pcBtn">大きさを測る</button>
+          <button data-sys="cleanmgr">Windows のディスク クリーンアップを開く</button>
+          <button data-sys="storage">Windows のストレージの設定を開く</button>
+        </div>
+        <p class="muted">
+          Windows Update の控えなど、管理者の権限が要るものは、このツールでは消しません。「ディスク
+          クリーンアップ」で「システム ファイルのクリーンアップ」を押すと消せます。
+        </p>
+        <div class="summary" id="pcSummary"></div>
+        <div class="row" id="pcBulk"></div>
+        <div id="pcItems" class="items-grid"></div>
+      </section>
+
+      <section>
+        <h2>2. 大きいフォルダを探す</h2>
+        <p class="muted">
+          ドライブの中を、大きい順に見ます（見るだけで、ここからは消しません）。フォルダの名前を押すと中に入ります。消すときは「開く」でエクスプローラーを開いて、自分で確かめてから消してください。
+        </p>
+        <div class="row" id="places"></div>
+        <div class="crumbs" id="crumbs"></div>
+        <div class="status muted" id="drillStatus">上の場所を押すと測ります（C ドライブ全体は1〜2分かかります）。</div>
+        <div id="drill"></div>
+      </section>
+
+      <section>
+        <h2>3. プロジェクトの容量</h2>
         <p class="muted">置き場：<span class="path" id="projDir"></span></p>
         <div class="row">
           <button class="primary" id="projBtn">測る</button>
@@ -591,7 +658,7 @@
       </section>
 
       <section>
-        <h2>2. 探す場所</h2>
+        <h2>4. 探す場所</h2>
         <p class="muted">
           この場所の中から、Rust の作業フォルダ（cargo が作る target
           フォルダ）を探します。
@@ -608,7 +675,7 @@
       </section>
 
       <section>
-        <h2>3. Rust の作業フォルダ（target）</h2>
+        <h2>5. Rust の作業フォルダ（target）</h2>
         <div class="summary" id="summary"></div>
         <div class="row" id="bulk"></div>
         <details class="help">
@@ -640,7 +707,7 @@
       </section>
 
       <section>
-        <h2>4. 全体のキャッシュ</h2>
+        <h2>6. 全体のキャッシュ</h2>
         <p class="muted">
           すべてのプロジェクトで共通に使う、ダウンロードした部品や控えの置き場です（Rust・Python・JS・Go・Java・C#・AI のモデル）。
         </p>
@@ -652,7 +719,7 @@
       </section>
 
       <section>
-        <h2>5. 消した履歴</h2>
+        <h2>7. 消した履歴</h2>
         <div class="summary" id="histSummary"></div>
         <div id="history"></div>
       </section>
@@ -1170,6 +1237,187 @@
         }
       }
 
+      // ---------- PC 全体のそうじ ----------
+      document.querySelectorAll("button[data-sys]").forEach((b) => {
+        b.onclick = () => invoke("open_system", { page: b.dataset.sys }).catch((e) => showMessage("bad", errText(e)));
+      });
+
+      async function loadPc() {
+        $("pcBtn").disabled = true;
+        $("pcItems").innerHTML = `<p class="muted">測っています…</p>`;
+        try {
+          const list = await invoke("get_pc_items");
+          const total = list.reduce((a, c) => a + c.bytes, 0);
+          const safeList = list.filter((c) => c.level === "safe");
+          const safe = safeList.reduce((a, c) => a + c.bytes, 0);
+          $("pcSummary").innerHTML = list.length
+            ? `<span><span class="big">${size(total)}</span>（${list.length} か所の合計）</span><span><span class="lv lv-safe">安全</span> ${size(safe)}</span>`
+            : "";
+          $("pcBulk").innerHTML = safe
+            ? `<button class="primary" id="pcSafeBtn">「安全」をまとめて消す（${size(safe)}）</button>`
+            : "";
+          if (safe) $("pcSafeBtn").onclick = () => cleanPc(safeList);
+          $("pcItems").innerHTML = list.length
+            ? list
+                .map(
+                  (c, i) => `<div class="item">
+                  <div class="item-head"><span><span class="lv ${LEVEL[c.level][1]}">${LEVEL[c.level][0]}</span> <b>${esc(c.group)}</b>：${esc(c.title)} <b>${size(c.bytes)}</b>${c.count != null ? `（${c.count} 個）` : ""}</span>
+                  <span class="row">${c.key === "recycle" ? `<button data-sys="recycle">中を見る</button>` : ""}<button class="${c.level === "safe" ? "primary" : "danger"}" data-pc="${i}">消す（${size(c.bytes)}）</button></span></div>
+                  <div class="muted item-note">${esc(c.note)}</div>
+                  ${c.paths.length ? `<div class="muted item-note path">${c.paths.map(esc).join("<br>")}</div>` : ""}
+                </div>`,
+                )
+                .join("")
+            : `<p class="muted">消せるものは見つかりませんでした。</p>`;
+          $("pcItems")
+            .querySelectorAll("button[data-pc]")
+            .forEach((b) => (b.onclick = () => cleanPc([list[+b.dataset.pc]])));
+          $("pcItems")
+            .querySelectorAll("button[data-sys]")
+            .forEach((b) => (b.onclick = () => invoke("open_system", { page: b.dataset.sys })));
+          $("pcBtn").textContent = "測り直す";
+        } catch (e) {
+          showMessage("bad", errText(e));
+        } finally {
+          $("pcBtn").disabled = false;
+        }
+      }
+      $("pcBtn").onclick = loadPc;
+
+      async function cleanPc(items) {
+        if (busy || !items.length) return;
+        const bytes = items.reduce((a, c) => a + c.bytes, 0);
+        const danger = items.some((c) => c.level !== "safe");
+        const title = items.length > 1 ? `「安全」の ${items.length} か所をまとめて消しますか？` : `「${items[0].group}」の${items[0].title}を消しますか？`;
+        const body =
+          `<p>${size(bytes)} 減ります。</p>` +
+          items.map((c) => `<p><b>${esc(c.title)}</b>（${size(c.bytes)}）<br><span class="muted">${esc(c.note)}</span></p>`).join("");
+        if (!(await ask(title, body, `消す（${size(bytes)}）`, danger))) return;
+        busy = true;
+        showWorking("消しています…");
+        const lines = [];
+        let kind = "ok";
+        try {
+          for (const c of items) {
+            try {
+              const r = await invoke("clean_pc", { key: c.key });
+              if (r.failed) kind = "warn";
+              lines.push(resultHtml(r, c.title));
+            } catch (e) {
+              kind = "warn";
+              lines.push(`${esc(c.title)}：${errText(e)}`);
+            }
+          }
+          showMessage(kind, lines.join("<br>"));
+        } finally {
+          busy = false;
+          hideWorking();
+          afterChange();
+          loadPc();
+        }
+      }
+
+      // ---------- 大きいフォルダを探す ----------
+      const HINTS = {
+        "pagefile.sys": "Windows のメモリの控え（ページファイル）。減らすときは「仮想メモリ」の設定で",
+        "hiberfil.sys": "休止状態の控え。管理者の「powercfg /h off」で消えます",
+        "swapfile.sys": "Windows のメモリの控え",
+        windows: "Windows 本体。消さずに「ディスク クリーンアップ」で減らします",
+        "program files": "入れたアプリ。消すときは「アプリ」の設定から",
+        "program files (x86)": "入れたアプリ。消すときは「アプリ」の設定から",
+        programdata: "アプリの共通の置き場。消すときはアプリごと消します",
+        steam: "Steam のゲーム。消すときは Steam から",
+        steamlibrary: "Steam のゲーム。消すときは Steam から",
+        "$recycle.bin": "ごみ箱。上の「PC 全体のそうじ」で空にできます",
+        downloads: "ダウンロードしたもの。要るかどうか自分で決めてください",
+        appdata: "アプリの設定と控え",
+      };
+      const drillCache = new Map();
+      let drillPath = null;
+
+      async function loadPlaces() {
+        try {
+          const places = await invoke("drive_places");
+          $("places").innerHTML = places
+            .map((pl, i) => `<button data-place="${i}">${esc(pl.label)}</button>`)
+            .join("");
+          $("places")
+            .querySelectorAll("button[data-place]")
+            .forEach((b) => (b.onclick = () => drill(places[+b.dataset.place].path)));
+        } catch (e) {}
+      }
+
+      function renderCrumbs(path) {
+        const parts = path.replace(/\\$/, "").split("\\");
+        const crumbs = parts.map((name, i) => {
+          const full = i === 0 ? name + "\\" : parts.slice(0, i + 1).join("\\");
+          return `<button data-crumb="${esc(full)}">${esc(name || full)}</button>`;
+        });
+        $("crumbs").innerHTML =
+          crumbs.join(`<span class="muted">›</span>`) +
+          `<span style="flex:1"></span><button data-reload="1">測り直す</button><button data-opencur="1">エクスプローラーで開く</button>`;
+        $("crumbs")
+          .querySelectorAll("button[data-crumb]")
+          .forEach((b) => (b.onclick = () => drill(b.dataset.crumb)));
+        $("crumbs").querySelector("[data-reload]").onclick = () => drill(path, true);
+        $("crumbs").querySelector("[data-opencur]").onclick = () =>
+          invoke("open_folder", { path }).catch((e) => showMessage("bad", errText(e)));
+      }
+
+      async function drill(path, reload) {
+        drillPath = path;
+        renderCrumbs(path);
+        let r = reload ? null : drillCache.get(path.toLowerCase());
+        if (!r) {
+          $("drillStatus").textContent = "測っています…（大きいドライブは1〜2分かかります）";
+          $("drill").innerHTML = "";
+          try {
+            r = await invoke("drive_entries", { path });
+          } catch (e) {
+            $("drillStatus").textContent = "";
+            showMessage("bad", errText(e));
+            return;
+          }
+          drillCache.set(path.toLowerCase(), r);
+          if (drillPath !== path) return; // 測っている間に別の場所を押した
+        }
+        $("drillStatus").textContent =
+          `${r.path}：合わせて ${size(r.bytes)}` + (r.seconds >= 0.1 ? `（${r.seconds.toFixed(1)} 秒で測りました）` : "") +
+          (r.entries.length >= 25 ? "。大きい順に 25 個まで出しています" : "");
+        const max = r.entries.length ? r.entries[0].bytes || 1 : 1;
+        $("drill").innerHTML =
+          r.entries
+            .map((e, i) => {
+              const hint = HINTS[e.name.toLowerCase()];
+              const name = e.is_dir
+                ? `<a href="#" data-into="${i}" class="path">${esc(e.name)}</a>`
+                : `<span class="path">${esc(e.name)}</span>`;
+              return `<div class="drill-row">
+                <div class="drill-name"><span>${name}</span>${hint ? `<span class="drill-hint">${esc(hint)}</span>` : ""}<div class="drill-bar"><span style="width:${(e.bytes / max) * 100}%"></span></div></div>
+                <span class="muted">${when(e.newest)}</span>
+                <b>${size(e.bytes)}</b>
+                <span class="row">${e.is_dir ? `<button data-into="${i}">中を見る</button><button data-dopen="${i}">開く</button>` : ""}</span>
+              </div>`;
+            })
+            .join("") || `<p class="muted">空のフォルダです。</p>`;
+        $("drill")
+          .querySelectorAll("[data-into]")
+          .forEach(
+            (b) =>
+              (b.onclick = (ev) => {
+                ev.preventDefault();
+                drill(r.entries[+b.dataset.into].path);
+              }),
+          );
+        $("drill")
+          .querySelectorAll("button[data-dopen]")
+          .forEach(
+            (b) =>
+              (b.onclick = () =>
+                invoke("open_folder", { path: r.entries[+b.dataset.dopen].path }).catch((e) => showMessage("bad", errText(e)))),
+          );
+      }
+
       // ---------- 消した履歴 ----------
       function fmtTime(ms) {
         const d = new Date(ms);
@@ -1452,6 +1700,8 @@
         renderRoots(s);
         renderProjDir(s);
         loadHistory();
+        loadPlaces();
+        loadPc();
         loadCaches();
         renderTargets();
         refreshDrives();
