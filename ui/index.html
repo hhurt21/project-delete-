@@ -531,6 +531,183 @@
       .peek[hidden] {
         display: none;
       }
+      :root {
+        --series-1: #257de0;
+        --series-2: #f47230;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --series-1: #338ced;
+          --series-2: #e76624;
+        }
+      }
+      nav.jump {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin: 0 0 12px;
+      }
+      nav.jump a {
+        padding: 4px 10px;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        color: inherit;
+        text-decoration: none;
+        font-size: 14px;
+      }
+      nav.jump a:hover,
+      nav.jump a:focus-visible {
+        border-color: var(--accent);
+      }
+      .preview {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 20px;
+        align-items: baseline;
+        padding: 12px 16px;
+        margin-bottom: 12px;
+        border: 2px solid var(--accent);
+        border-radius: 10px;
+      }
+      .blockers {
+        display: grid;
+        gap: 6px;
+        margin-top: 8px;
+      }
+      .blocker {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 8px;
+        align-items: center;
+        padding: 6px 0;
+        border-top: 1px dashed var(--line);
+      }
+      .file-row {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr) 150px 90px auto;
+        gap: 10px;
+        align-items: center;
+        padding: 5px 0;
+        border-top: 1px dashed var(--line);
+      }
+      .file-row input[type="checkbox"],
+      .file-row input[type="radio"] {
+        width: 20px;
+        height: 20px;
+      }
+      .file-name {
+        display: grid;
+        gap: 2px;
+        min-width: 0;
+      }
+      .file-name .path {
+        overflow-wrap: anywhere;
+      }
+      .cat {
+        display: inline-block;
+        padding: 0 8px;
+        border-radius: 999px;
+        background: var(--lang-bg);
+        font-size: 13px;
+        margin-right: 6px;
+      }
+      .pair-note {
+        font-size: 13px;
+        color: var(--warn, #8a5a00);
+      }
+      .chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .chips button.on {
+        border-color: var(--accent);
+        outline: 2px solid var(--accent);
+      }
+      .group {
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 8px 12px;
+        margin: 8px 0;
+      }
+      .app-row {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 90px 150px 150px auto;
+        gap: 10px;
+        align-items: center;
+        padding: 6px 0;
+        border-top: 1px dashed var(--line);
+      }
+      .chart-wrap {
+        position: relative;
+        max-width: 900px;
+      }
+      .chart-wrap svg {
+        width: 100%;
+        height: auto;
+        display: block;
+      }
+      .chart-wrap .grid line {
+        stroke: var(--line);
+        stroke-width: 1;
+      }
+      .chart-wrap text {
+        fill: var(--muted);
+        font-size: 12px;
+      }
+      .chart-wrap text.end-label {
+        fill: currentColor;
+        font-size: 13px;
+        font-weight: 600;
+      }
+      .chart-tip {
+        position: absolute;
+        pointer-events: none;
+        padding: 6px 10px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: var(--panel, #fff);
+        font-size: 13px;
+        white-space: nowrap;
+        display: none;
+      }
+      .legend-line {
+        display: inline-block;
+        width: 18px;
+        height: 3px;
+        border-radius: 2px;
+        vertical-align: middle;
+        margin-right: 4px;
+      }
+      .watch-form {
+        display: grid;
+        gap: 10px;
+        max-width: 900px;
+      }
+      .watch-form label {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+      }
+      .watch-form input[type="checkbox"] {
+        width: 20px;
+        height: 20px;
+      }
+      .watch-form input[type="number"] {
+        width: 80px;
+      }
+      .advice {
+        margin-top: 8px;
+        padding: 8px 12px;
+        border-left: 4px solid var(--accent);
+        background: var(--ok-bg);
+        border-radius: 4px;
+      }
+      .advice pre {
+        margin: 6px 0;
+        white-space: pre-wrap;
+        font-size: 13px;
+      }
       .drill-row {
         display: grid;
         grid-template-columns: minmax(0, 1fr) 150px 90px auto;
@@ -594,9 +771,22 @@
       <span class="chip total" id="totalFreed" style="display: none"></span>
     </header>
     <main>
+      <nav class="jump" aria-label="区分へ飛ぶ">
+        <a href="#sec-pc">PC 全体</a>
+        <a href="#sec-drill">大きいフォルダ</a>
+        <a href="#sec-review">ファイルの見直し</a>
+        <a href="#sec-dup">同じファイル</a>
+        <a href="#sec-apps">アプリ</a>
+        <a href="#sec-watch">空きの移り変わり</a>
+        <a href="#sec-proj">プロジェクト</a>
+        <a href="#sec-target">Rust の target</a>
+        <a href="#sec-cache">キャッシュ</a>
+        <a href="#sec-hist">履歴</a>
+      </nav>
+      <div class="preview" id="preview"><span class="muted">片づけられる量を測っています…</span></div>
       <div id="message"></div>
 
-      <section>
+      <section id="sec-pc">
         <h2>1. PC 全体のそうじ</h2>
         <p class="muted">
           一時ファイル・ブラウザーの控え・ゲームのシェーダーの控え・ごみ箱など、プロジェクトの外で溜まるものです。
@@ -615,7 +805,7 @@
         <div id="pcItems" class="items-grid"></div>
       </section>
 
-      <section>
+      <section id="sec-drill">
         <h2>2. 大きいフォルダを探す</h2>
         <p class="muted">
           ドライブの中を、大きい順に見ます（見るだけで、ここからは消しません）。フォルダの名前を押すと中に入ります。消すときは「開く」でエクスプローラーを開いて、自分で確かめてから消してください。
@@ -626,8 +816,120 @@
         <div id="drill"></div>
       </section>
 
-      <section>
-        <h2>3. プロジェクトの容量</h2>
+      <section id="sec-review">
+        <h2>3. 自分のファイルの見直し</h2>
+        <p class="muted">
+          ダウンロードなどの中を、種類（インストーラー・圧縮ファイル・ゲームのイメージなど）ごとに出します。圧縮ファイルと、それを展開したフォルダの両方があれば知らせます（どちらか1つで足ります）。選んだものだけ、ごみ箱へ送るか消します。
+        </p>
+        <div class="row" id="reviewPlaces"></div>
+        <div class="status muted" id="reviewStatus">上の場所を押すと測ります。「2. 大きいフォルダを探す」で見ている場所も「ここを見直す」で開けます。</div>
+        <div class="chips" id="reviewCats"></div>
+        <div class="row filters" id="reviewFilters" hidden>
+          <label><input type="checkbox" id="reviewOld" /> 90日より前のものだけ</label>
+          <label><input type="checkbox" id="reviewPairs" /> 展開済みの組だけ</label>
+          <button id="reviewAll">見えているものを全部選ぶ</button>
+          <button id="reviewNone">選ぶのをやめる</button>
+        </div>
+        <div class="row" id="reviewBulk"></div>
+        <div id="reviewList"></div>
+      </section>
+
+      <section id="sec-dup">
+        <h2>4. 同じファイルを探す</h2>
+        <p class="muted">
+          中身がまったく同じファイルを探します（大きさをそろえてから、中身を全部読んで確かめます）。Windows・アプリ・ゲームの中身・作業フォルダには入りません。組ごとに「残す」を1つ選んで、ほかをごみ箱へ送れます。全部を消すことはできません。
+        </p>
+        <div class="row" id="dupPlaces"></div>
+        <div class="row">
+          <label
+            >これより大きいファイルだけ
+            <select id="dupMin">
+              <option value="10">10 MB</option>
+              <option value="50" selected>50 MB</option>
+              <option value="100">100 MB</option>
+              <option value="500">500 MB</option>
+            </select></label
+          >
+          <button class="primary" id="dupBtn">探す</button>
+        </div>
+        <div class="status muted" id="dupStatus">探す場所を選んで「探す」を押してください。</div>
+        <div class="summary" id="dupSummary"></div>
+        <div class="row" id="dupBulk"></div>
+        <div id="dupList"></div>
+      </section>
+
+      <section id="sec-apps">
+        <h2>5. 入っているアプリ</h2>
+        <p class="muted">
+          入っているアプリを大きさと最後に使った日で並べます。「最後に使った日」は、スタートやエクスプローラーから起動した記録です。Steam などのランチャーから起動したものは「記録なし」になることがあります。
+        </p>
+        <div class="row">
+          <button class="primary" id="appsBtn">測る</button>
+          <button data-sys="apps">Windows のアプリの設定を開く</button>
+        </div>
+        <div class="row filters" id="appsFilters" hidden>
+          <label
+            >並べ方
+            <select id="appsSort">
+              <option value="size">大きい順</option>
+              <option value="unused">長く使っていない順</option>
+              <option value="name">名前順</option>
+            </select></label
+          >
+          <label><input type="checkbox" id="appsOld" /> 90日以上使っていない（記録なしも含む）ものだけ</label>
+          <label>名前で絞る <input type="search" id="appsQ" /></label>
+        </div>
+        <div class="status muted" id="appsStatus"></div>
+        <div id="appsList"></div>
+      </section>
+
+      <section id="sec-watch">
+        <h2>6. 空きの移り変わりと見張り</h2>
+        <p class="muted">このツールを開いたときと、見張りを入れたときは1時間ごとに、ドライブの空きを記録します。</p>
+        <div class="row">
+          <label
+            >期間
+            <select id="chartRange">
+              <option value="7">7日</option>
+              <option value="30" selected>30日</option>
+              <option value="90">90日</option>
+              <option value="0">全部</option>
+            </select></label
+          >
+        </div>
+        <div id="chartLegend" class="row"></div>
+        <div class="chart-wrap" id="chartWrap"></div>
+        <div id="chartRate"></div>
+        <details class="help">
+          <summary>表で見る</summary>
+          <div id="chartTable"></div>
+        </details>
+        <h3>見張りと自動そうじ</h3>
+        <div class="watch-form">
+          <div>
+            <label><input type="checkbox" id="wNotify" /> どれかのドライブの空きが</label>
+            <label><input type="number" id="wThreshold" min="1" max="2000" /> GB を切ったら、Windows の通知で知らせる（1時間ごとに確かめます・同じドライブは1日1回まで）</label>
+            <button id="wTest">試しに通知を出す</button>
+          </div>
+          <div>
+            <label><input type="checkbox" id="wAuto" /> 週1回、自動で片づける：</label>
+            <label><select id="wDay"></select></label>
+            <label><select id="wHour"></select></label>
+            <span class="muted">（その時刻に PC が切れていたら、次に点けたときに動きます）</span>
+          </div>
+          <div>
+            自動で消すもの（どれも「安全」だけ）：
+            <label><input type="checkbox" id="wPc" /> PC 全体（一時ファイル・ブラウザーの控えなど）</label>
+            <label><input type="checkbox" id="wCaches" /> 全体のキャッシュ（pip・npm など）</label>
+            <label><input type="checkbox" id="wProjects" /> プロジェクト（途中の記録など。次のビルドが1回だけ遅くなります）</label>
+          </div>
+          <div class="row"><button class="primary" id="wSave">保存して登録する</button></div>
+          <div class="muted" id="wStatus"></div>
+        </div>
+      </section>
+
+      <section id="sec-proj">
+        <h2>7. プロジェクトの容量</h2>
         <p class="muted">置き場：<span class="path" id="projDir"></span></p>
         <div class="row">
           <button class="primary" id="projBtn">測る</button>
@@ -657,8 +959,8 @@
         <div class="projects" id="projects"></div>
       </section>
 
-      <section>
-        <h2>4. 探す場所</h2>
+      <section id="sec-roots">
+        <h2>8. 探す場所</h2>
         <p class="muted">
           この場所の中から、Rust の作業フォルダ（cargo が作る target
           フォルダ）を探します。
@@ -674,8 +976,8 @@
         </div>
       </section>
 
-      <section>
-        <h2>5. Rust の作業フォルダ（target）</h2>
+      <section id="sec-target">
+        <h2>9. Rust の作業フォルダ（target）</h2>
         <div class="summary" id="summary"></div>
         <div class="row" id="bulk"></div>
         <details class="help">
@@ -706,8 +1008,8 @@
         <div class="targets" id="targets"></div>
       </section>
 
-      <section>
-        <h2>6. 全体のキャッシュ</h2>
+      <section id="sec-cache">
+        <h2>10. 全体のキャッシュ</h2>
         <p class="muted">
           すべてのプロジェクトで共通に使う、ダウンロードした部品や控えの置き場です（Rust・Python・JS・Go・Java・C#・AI のモデル）。
         </p>
@@ -718,8 +1020,8 @@
         <div id="caches" class="items-grid"></div>
       </section>
 
-      <section>
-        <h2>7. 消した履歴</h2>
+      <section id="sec-hist">
+        <h2>11. 消した履歴</h2>
         <div class="summary" id="histSummary"></div>
         <div id="history"></div>
       </section>
@@ -785,6 +1087,43 @@
           ? `<div class="note ${kind}">${html}</div>`
           : "";
         if (html) window.scrollTo({ top: 0, behavior: "smooth" });
+        if (html && kind !== "ok") showBlockers();
+      }
+
+      // ---------- 消すのを止めたプロセス ----------
+      async function showBlockers() {
+        let list = [];
+        try {
+          list = await invoke("get_blockers");
+        } catch (e) {}
+        const box = $("message").querySelector(".note");
+        if (!list.length || !box) return;
+        const div = document.createElement("div");
+        div.className = "blockers";
+        div.innerHTML =
+          `<b>止めているプログラム</b>` +
+          list
+            .map(
+              (b, i) => `<div class="blocker"><span><b>${esc(b.name)}</b>（番号 ${b.pid}）<br><span class="muted path">${esc(b.path || "場所は読めませんでした")}</span></span>
+              <span class="row"><button data-close="${i}">閉じる</button><button class="danger" data-kill="${i}">強制的に閉じる</button></span></div>`,
+            )
+            .join("") +
+          `<span class="muted">閉じたら、もう一度「消す」を押してください。強制的に閉じると、そのプログラムの保存していない作業は消えます。</span>`;
+        box.append(div);
+        const act = async (b, force) => {
+          if (force && !(await ask(`${b.name} を強制的に閉じますか？`, `<p>保存していない作業は消えます。</p><p class="muted path">${esc(b.path)}</p>`, "強制的に閉じる", true)))
+            return;
+          try {
+            await invoke("close_process", { pid: b.pid, force });
+            const row = div.querySelector(`[data-close="${list.indexOf(b)}"]`).closest(".blocker");
+            row.innerHTML = `<span>${esc(b.name)} を閉じました。</span>`;
+          } catch (e) {
+            const row = div.querySelector(`[data-close="${list.indexOf(b)}"]`);
+            if (row) row.closest(".blocker").querySelector("span").insertAdjacentHTML("beforeend", `<br><b>${errText(e)}</b>`);
+          }
+        };
+        div.querySelectorAll("button[data-close]").forEach((x) => (x.onclick = () => act(list[+x.dataset.close], false)));
+        div.querySelectorAll("button[data-kill]").forEach((x) => (x.onclick = () => act(list[+x.dataset.kill], true)));
       }
 
       function errText(e) {
@@ -1186,6 +1525,8 @@
         $("caches").innerHTML = `<p class="muted">測っています…</p>`;
         try {
           const list = await invoke("get_caches");
+          pre.cache = list;
+          renderPreview();
           const total = list.reduce((a, c) => a + c.bytes, 0);
           const safe = list.filter((c) => c.level === "safe").reduce((a, c) => a + c.bytes, 0);
           $("cacheSummary").innerHTML = list.length
@@ -1247,6 +1588,8 @@
         $("pcItems").innerHTML = `<p class="muted">測っています…</p>`;
         try {
           const list = await invoke("get_pc_items");
+          pre.pc = list;
+          renderPreview();
           const total = list.reduce((a, c) => a + c.bytes, 0);
           const safeList = list.filter((c) => c.level === "safe");
           const safe = safeList.reduce((a, c) => a + c.bytes, 0);
@@ -1338,6 +1681,16 @@
       async function loadPlaces() {
         try {
           const places = await invoke("drive_places");
+          const dl = places.filter((pl) => !/ドライブ$/.test(pl.label) && !/^アプリの置き場/.test(pl.label));
+          $("reviewPlaces").innerHTML = dl.map((pl, i) => `<button data-rp="${i}">${esc(pl.label)}</button>`).join("");
+          $("reviewPlaces")
+            .querySelectorAll("button")
+            .forEach((b) => (b.onclick = () => loadReview(dl[+b.dataset.rp].path)));
+          const dupDefault = (pl) => pl.label === "ユーザーのフォルダ" || (/ドライブ$/.test(pl.label) && !/^C/.test(pl.label));
+          $("dupPlaces").innerHTML = places
+            .filter((pl) => !/^アプリの置き場/.test(pl.label))
+            .map((pl) => `<label><input type="checkbox" value="${esc(pl.path)}" ${dupDefault(pl) ? "checked" : ""} /> ${esc(pl.label)}</label>`)
+            .join("");
           $("places").innerHTML = places
             .map((pl, i) => `<button data-place="${i}">${esc(pl.label)}</button>`)
             .join("");
@@ -1355,11 +1708,15 @@
         });
         $("crumbs").innerHTML =
           crumbs.join(`<span class="muted">›</span>`) +
-          `<span style="flex:1"></span><button data-reload="1">測り直す</button><button data-opencur="1">エクスプローラーで開く</button>`;
+          `<span style="flex:1"></span><button data-reload="1">測り直す</button><button data-review="1">ここを見直す</button><button data-opencur="1">エクスプローラーで開く</button>`;
         $("crumbs")
           .querySelectorAll("button[data-crumb]")
           .forEach((b) => (b.onclick = () => drill(b.dataset.crumb)));
         $("crumbs").querySelector("[data-reload]").onclick = () => drill(path, true);
+        $("crumbs").querySelector("[data-review]").onclick = () => {
+          loadReview(path);
+          $("sec-review").scrollIntoView({ behavior: "smooth" });
+        };
         $("crumbs").querySelector("[data-opencur]").onclick = () =>
           invoke("open_folder", { path }).catch((e) => showMessage("bad", errText(e)));
       }
@@ -1418,6 +1775,506 @@
           );
       }
 
+      // ---------- 下見（片づけられる量） ----------
+      const pre = { pc: null, cache: null, proj: null };
+      function renderPreview() {
+        const lv = (list, level) => (list || []).filter((x) => !level || x.level === level).reduce((a, x) => a + x.bytes, 0);
+        const projItems = pre.proj ? pre.proj.projects.flatMap((p) => p.items.filter((it) => it.deletable)) : [];
+        const parts = [
+          ["PC 全体", lv(pre.pc, "safe"), lv(pre.pc), "#sec-pc", pre.pc],
+          ["プロジェクト", lv(projItems, "safe"), lv(projItems), "#sec-proj", pre.proj],
+          ["キャッシュ", lv(pre.cache, "safe"), lv(pre.cache), "#sec-cache", pre.cache],
+        ];
+        const safe = parts.reduce((a, x) => a + x[1], 0);
+        const all = parts.reduce((a, x) => a + x[2], 0);
+        const waiting = parts.filter((x) => !x[4]).length;
+        $("preview").innerHTML =
+          `<span>いま片づけられる量：<span class="lv lv-safe">安全</span>だけで <span class="big">${size(safe)}</span></span>` +
+          `<span>「手間あり」も入れると <b>${size(all)}</b></span>` +
+          `<span class="muted">${parts.map((x) => `<a href="${x[3]}">${x[0]}</a> ${x[4] ? size(x[1]) : "測っています…"}`).join("　")}</span>` +
+          (waiting ? `<span class="muted">（あと ${waiting} か所を測っています）</span>` : "");
+      }
+
+      // ---------- 自分のファイルの見直し ----------
+      const CAT = {
+        installer: "インストーラー",
+        archive: "圧縮ファイル",
+        disk_image: "ゲーム・ディスクのイメージ",
+        video: "動画",
+        audio: "音楽",
+        picture: "画像",
+        document: "文書",
+        other: "その他",
+      };
+      let review = null;
+      let reviewCat = "";
+      const reviewSel = new Set();
+      async function loadReview(path) {
+        $("reviewStatus").textContent = "測っています…";
+        $("reviewList").innerHTML = "";
+        try {
+          review = await invoke("review_files", { path });
+        } catch (e) {
+          $("reviewStatus").textContent = "";
+          showMessage("bad", errText(e));
+          return;
+        }
+        reviewSel.clear();
+        reviewCat = "";
+        $("reviewFilters").hidden = false;
+        renderReview();
+      }
+      function reviewShown() {
+        const old = $("reviewOld").checked;
+        const pairs = $("reviewPairs").checked;
+        return review.entries.filter(
+          (e) => (!reviewCat || e.cat === reviewCat) && (!old || (e.newest && Date.now() - e.newest > 90 * DAY)) && (!pairs || e.pair),
+        );
+      }
+      function renderReview() {
+        if (!review) return;
+        const pairs = review.entries.filter((e) => e.pair && !e.is_dir);
+        $("reviewStatus").innerHTML =
+          `${esc(review.dir)}：${review.entries.length} 個・合わせて <b>${size(review.total)}</b>` +
+          (pairs.length ? `。圧縮ファイルと展開したフォルダの組が <b>${pairs.length}</b> 組あります` : "");
+        const byCat = {};
+        review.entries.forEach((e) => (byCat[e.cat] = (byCat[e.cat] || 0) + e.bytes));
+        $("reviewCats").innerHTML =
+          `<button data-cat="" class="${reviewCat ? "" : "on"}">すべて ${size(review.total)}</button>` +
+          Object.entries(byCat)
+            .sort((a, b) => b[1] - a[1])
+            .map(([c, b]) => `<button data-cat="${c}" class="${reviewCat === c ? "on" : ""}">${CAT[c]} ${size(b)}</button>`)
+            .join("");
+        $("reviewCats")
+          .querySelectorAll("button")
+          .forEach(
+            (b) =>
+              (b.onclick = () => {
+                reviewCat = b.dataset.cat;
+                renderReview();
+              }),
+          );
+        const shown = reviewShown();
+        $("reviewList").innerHTML =
+          shown
+            .map(
+              (e, i) => `<div class="file-row">
+              <input type="checkbox" data-sel="${i}" ${reviewSel.has(e.path) ? "checked" : ""} aria-label="${esc(e.name)} を選ぶ" />
+              <div class="file-name"><span><span class="cat">${CAT[e.cat]}${e.is_dir ? "（フォルダ）" : ""}</span><span class="path">${esc(e.name)}</span></span>
+              ${e.pair ? `<span class="pair-note">${e.is_dir ? `圧縮ファイル「${esc(e.pair)}」もあります` : `展開したフォルダ「${esc(e.pair)}」もあります`}（どちらか1つで足ります）</span>` : ""}</div>
+              <span class="muted">${when(e.newest)}</span>
+              <b>${size(e.bytes)}</b>
+              <button data-show="${i}">場所を開く</button>
+            </div>`,
+            )
+            .join("") || `<p class="muted">条件に合うものはありません。</p>`;
+        $("reviewList")
+          .querySelectorAll("input[data-sel]")
+          .forEach(
+            (c) =>
+              (c.onchange = () => {
+                const e = shown[+c.dataset.sel];
+                if (c.checked) reviewSel.add(e.path);
+                else reviewSel.delete(e.path);
+                renderReviewBulk();
+              }),
+          );
+        $("reviewList")
+          .querySelectorAll("button[data-show]")
+          .forEach((b) => (b.onclick = () => invoke("reveal_file", { path: shown[+b.dataset.show].path }).catch((e) => showMessage("bad", errText(e)))));
+        renderReviewBulk();
+      }
+      function renderReviewBulk() {
+        const sel = review.entries.filter((e) => reviewSel.has(e.path));
+        const bytes = sel.reduce((a, e) => a + e.bytes, 0);
+        $("reviewBulk").innerHTML = sel.length
+          ? `<button class="primary" id="reviewTrash">選んだ ${sel.length} 個（${size(bytes)}）をごみ箱へ送る</button><button class="danger" id="reviewDelete">すぐ消す（元に戻せません）</button>`
+          : `<span class="muted">消すものに印を付けてください。</span>`;
+        if (sel.length) {
+          $("reviewTrash").onclick = () => trashFiles(sel, false, "ファイルの見直し", () => loadReview(review.dir));
+          $("reviewDelete").onclick = () => trashFiles(sel, true, "ファイルの見直し", () => loadReview(review.dir));
+        }
+      }
+      ["reviewOld", "reviewPairs"].forEach((id) => ($(id).onchange = renderReview));
+      $("reviewAll").onclick = () => {
+        reviewShown().forEach((e) => reviewSel.add(e.path));
+        renderReview();
+      };
+      $("reviewNone").onclick = () => {
+        reviewSel.clear();
+        renderReview();
+      };
+
+      /** items: {path, bytes, name?} の並び */
+      async function trashFiles(items, permanent, label, after) {
+        if (busy || !items.length) return;
+        const bytes = items.reduce((a, e) => a + e.bytes, 0);
+        const list = items
+          .slice(0, 12)
+          .map((e) => `<li class="path">${esc(e.path)}（${size(e.bytes)}）</li>`)
+          .join("");
+        const body =
+          `<p>${items.length} 個・${size(bytes)}</p><ul>${list}${items.length > 12 ? `<li>ほか ${items.length - 12} 個</li>` : ""}</ul>` +
+          (permanent
+            ? `<p><b>ごみ箱に入らず、すぐ消えます。元に戻せません。</b></p>`
+            : `<p class="muted">ごみ箱へ送ります。空きが増えるのは、ごみ箱を空にしたときです（「1. PC 全体のそうじ」で空にできます）。ごみ箱に入りきらない大きいものは、Windows が「完全に消しますか」と尋ねます。</p>`);
+        if (!(await ask(permanent ? "選んだものをすぐ消しますか？" : "選んだものをごみ箱へ送りますか？", body, permanent ? `すぐ消す（${size(bytes)}）` : "ごみ箱へ送る", permanent)))
+          return;
+        busy = true;
+        showWorking(permanent ? "消しています…" : "ごみ箱へ送っています…");
+        try {
+          const r = await invoke("trash_files", { paths: items.map((e) => e.path), permanent, label });
+          const freed = r.disk_freed != null && r.disk_freed > 0 ? r.disk_freed : r.bytes;
+          showMessage(
+            r.skipped.length ? "warn" : "ok",
+            (permanent ? `${r.count} 個を消しました。空きが <b>${size(freed)}</b> 増えました。` : `${r.count} 個（${size(r.bytes)}）をごみ箱へ送りました。`) +
+              (r.skipped.length ? "<br>" + r.skipped.map(esc).join("<br>") : ""),
+          );
+        } catch (e) {
+          showMessage("bad", errText(e));
+        } finally {
+          busy = false;
+          hideWorking();
+          afterChange();
+          if (after) after();
+        }
+      }
+
+      // ---------- 同じファイルを探す ----------
+      let dupReply = null;
+      const dupKeep = new Map();
+      listen("dup-progress", (e) => {
+        const p = e.payload;
+        $("dupStatus").textContent =
+          `ファイルを ${p.seen.toLocaleString()} 個見ました` + (p.to_hash ? `。中身を確かめています ${size(p.hashed)} / ${size(p.to_hash)}` : "");
+      });
+      $("dupBtn").onclick = async () => {
+        const roots = [...$("dupPlaces").querySelectorAll("input:checked")].map((c) => c.value);
+        $("dupBtn").disabled = true;
+        $("dupStatus").textContent = "探しています…";
+        $("dupList").innerHTML = "";
+        $("dupSummary").innerHTML = "";
+        $("dupBulk").innerHTML = "";
+        try {
+          dupReply = await invoke("find_duplicates", { roots, minMb: +$("dupMin").value });
+          dupKeep.clear();
+          dupReply.groups.forEach((g) => {
+            // 既定で残すのは、ダウンロードの外にあるもの（無ければ最初のもの）
+            const outside = g.files.find((f) => !/\\downloads\\/i.test(f.path));
+            dupKeep.set(g.id, (outside || g.files[0]).path);
+          });
+          $("dupStatus").textContent = `ファイルを ${dupReply.files_seen.toLocaleString()} 個見ました（${dupReply.seconds.toFixed(1)} 秒）。`;
+          renderDups();
+        } catch (e) {
+          $("dupStatus").textContent = "";
+          showMessage("bad", errText(e));
+        } finally {
+          $("dupBtn").disabled = false;
+        }
+      };
+      function dupLosers(groups) {
+        return groups.flatMap((g) => g.files.filter((f) => f.path !== dupKeep.get(g.id)).map((f) => ({ path: f.path, bytes: g.bytes })));
+      }
+      function renderDups() {
+        const gs = dupReply.groups;
+        $("dupSummary").innerHTML = gs.length
+          ? `<span>同じファイルが <span class="big">${gs.length}</span> 組</span><span>1つずつ残すと <b>${size(dupReply.wasted)}</b> 空きます</span>`
+          : `<span class="muted">同じファイルは見つかりませんでした。</span>`;
+        $("dupBulk").innerHTML = gs.length
+          ? `<button class="primary" id="dupAll">全部の組で、「残す」以外をごみ箱へ送る（${size(dupReply.wasted)}）</button>`
+          : "";
+        if (gs.length) $("dupAll").onclick = () => trashFiles(dupLosers(gs), false, "同じファイル", rerunDups);
+        const shown = gs.slice(0, 100);
+        $("dupList").innerHTML =
+          shown
+            .map(
+              (g, gi) => `<div class="group"><div class="row between"><b>${size(g.bytes)} × ${g.files.length} 個</b>
+              <button data-gtrash="${gi}">「残す」以外をごみ箱へ（${size(g.bytes * (g.files.length - 1))}）</button></div>
+              ${g.files
+                .map(
+                  (f, fi) => `<div class="file-row"><input type="radio" name="keep${g.id}" data-g="${gi}" data-f="${fi}" ${dupKeep.get(g.id) === f.path ? "checked" : ""} aria-label="残す" />
+                  <div class="file-name"><span class="path">${esc(f.path)}</span><span class="muted">${dupKeep.get(g.id) === f.path ? "残す" : "ごみ箱へ送る"}</span></div>
+                  <span class="muted">${when(f.newest)}</span><span></span>
+                  <button data-dshow="${gi}:${fi}">場所を開く</button></div>`,
+                )
+                .join("")}</div>`,
+            )
+            .join("") + (gs.length > 100 ? `<p class="muted">大きい順に 100 組まで出しています。</p>` : "");
+        $("dupList")
+          .querySelectorAll("input[type=radio]")
+          .forEach(
+            (r) =>
+              (r.onchange = () => {
+                const g = shown[+r.dataset.g];
+                dupKeep.set(g.id, g.files[+r.dataset.f].path);
+                renderDups();
+              }),
+          );
+        $("dupList")
+          .querySelectorAll("button[data-gtrash]")
+          .forEach((b) => (b.onclick = () => trashFiles(dupLosers([shown[+b.dataset.gtrash]]), false, "同じファイル", rerunDups)));
+        $("dupList")
+          .querySelectorAll("button[data-dshow]")
+          .forEach((b) => {
+            const [gi, fi] = b.dataset.dshow.split(":").map(Number);
+            b.onclick = () => invoke("reveal_file", { path: shown[gi].files[fi].path }).catch((e) => showMessage("bad", errText(e)));
+          });
+      }
+      // 消したものを外して出し直す（もう一度探さない）
+      async function rerunDups() {
+        // 消えたかどうかは、次に「探す」を押すまで分からないので、消したものを一覧から外すだけ
+        const gone = new Set(dupLosers(dupReply.groups).map((f) => f.path));
+        dupReply.groups = dupReply.groups
+          .map((g) => ({ ...g, files: g.files.filter((f) => !gone.has(f.path) || f.path === dupKeep.get(g.id)) }))
+          .filter((g) => g.files.length > 1);
+        dupReply.wasted = dupReply.groups.reduce((a, g) => a + g.bytes * (g.files.length - 1), 0);
+        renderDups();
+      }
+
+      // ---------- 入っているアプリ ----------
+      let appsList = null;
+      $("appsBtn").onclick = async () => {
+        $("appsBtn").disabled = true;
+        $("appsStatus").textContent = "測っています…（1分ほどかかることがあります）";
+        try {
+          appsList = await invoke("list_apps");
+          $("appsFilters").hidden = false;
+          $("appsBtn").textContent = "測り直す";
+          renderApps();
+        } catch (e) {
+          showMessage("bad", errText(e));
+        } finally {
+          $("appsBtn").disabled = false;
+        }
+      };
+      ["appsSort", "appsOld"].forEach((id) => ($(id).onchange = renderApps));
+      $("appsQ").oninput = renderApps;
+      function renderApps() {
+        if (!appsList) return;
+        const q = $("appsQ").value.trim().toLowerCase();
+        const old = $("appsOld").checked;
+        const cmp = {
+          size: (a, b) => b.bytes - a.bytes,
+          unused: (a, b) => (a.last_used || 0) - (b.last_used || 0) || b.bytes - a.bytes,
+          name: (a, b) => a.name.localeCompare(b.name, "ja"),
+        }[$("appsSort").value];
+        const shown = appsList
+          .filter((a) => (!q || (a.name + " " + a.publisher).toLowerCase().includes(q)) && (!old || !a.last_used || Date.now() - a.last_used > 90 * DAY))
+          .sort(cmp);
+        const total = shown.reduce((a, x) => a + x.bytes, 0);
+        $("appsStatus").innerHTML = `${shown.length} 個・合わせて <b>${size(total)}</b>（大きさは入れた場所を測った値。測れないものはアプリが届け出た値です）`;
+        $("appsList").innerHTML = shown
+          .map(
+            (a, i) => `<div class="app-row">
+            <div class="file-name"><b>${esc(a.name)}</b><span class="muted">${esc([a.publisher, a.version].filter(Boolean).join("・"))}</span>${a.location ? `<span class="muted path">${esc(a.location)}</span>` : ""}</div>
+            ${a.shared_with ? `<span class="muted">「${esc(a.shared_with)}」と同じ場所</span>` : `<b>${size(a.bytes)}</b>`}
+            <span class="muted">入れた日：${a.installed ? when(a.installed) : "不明"}</span>
+            <span>最後に使った日：${a.last_used ? when(a.last_used) : `<span class="muted">記録なし</span>`}</span>
+            <span class="row">${a.location ? `<button data-aopen="${i}">場所を開く</button>` : ""}${a.can_uninstall ? `<button class="danger" data-un="${i}">アンインストール</button>` : ""}</span>
+          </div>`,
+          )
+          .join("");
+        $("appsList")
+          .querySelectorAll("button[data-aopen]")
+          .forEach((b) => (b.onclick = () => invoke("open_folder", { path: shown[+b.dataset.aopen].location }).catch((e) => showMessage("bad", errText(e)))));
+        $("appsList")
+          .querySelectorAll("button[data-un]")
+          .forEach((b) => {
+            const a = shown[+b.dataset.un];
+            b.onclick = async () => {
+              const body = `<p>${esc(a.name)} のアンインストーラーを起動します。消すかどうかは、アンインストーラーの画面で決めます。</p><p class="muted">管理者の権限が要るものは、Windows が許可を尋ねます。終わったら「測り直す」を押してください。</p>`;
+              if (!(await ask(`「${a.name}」をアンインストールしますか？`, body, "アンインストーラーを起動", true))) return;
+              try {
+                await invoke("uninstall_app", { id: a.id });
+                showMessage("ok", `${esc(a.name)} のアンインストーラーを起動しました。`);
+              } catch (e) {
+                showMessage("bad", errText(e));
+              }
+            };
+          });
+      }
+
+      // ---------- 空きの移り変わり ----------
+      let freeLog = [];
+      async function loadFreeLog() {
+        try {
+          freeLog = await invoke("free_log");
+        } catch (e) {
+          freeLog = [];
+        }
+        renderChart();
+      }
+      $("chartRange").onchange = renderChart;
+      const GBN = 1024 ** 3;
+      const dname = (d) => d.replace(/[:\\]/g, "");
+      function renderChart() {
+        const days = +$("chartRange").value;
+        const from = days ? Date.now() - days * DAY : 0;
+        const log = freeLog.filter((s) => s.time >= from);
+        const drives = [...new Set(log.flatMap((s) => s.drives.map((d) => d.drive)))].sort();
+        const color = (i) => `var(--series-${(i % 2) + 1})`;
+        if (log.length < 2) {
+          $("chartLegend").innerHTML = "";
+          $("chartWrap").innerHTML = `<p class="muted">記録が2つ以上たまるとグラフを出します（このツールを開いたときと、見張りを入れたときは1時間ごとに記録します）。</p>`;
+          $("chartRate").innerHTML = "";
+          $("chartTable").innerHTML = "";
+          return;
+        }
+        // 3つ目からのドライブは最初の2色に重ならないよう線を出さず、表と文だけにする
+        const plotted = drives.slice(0, 2);
+        $("chartLegend").innerHTML = plotted
+          .map((d, i) => `<span><span class="legend-line" style="background:${color(i)}"></span>${esc(dname(d))} の空き</span>`)
+          .join("");
+        const W = 800,
+          H = 240,
+          L = 56,
+          R = 90,
+          T = 12,
+          B = 28;
+        const t0 = log[0].time,
+          t1 = log[log.length - 1].time;
+        const maxFree = Math.max(...log.flatMap((s) => s.drives.filter((d) => plotted.includes(d.drive)).map((d) => d.free)));
+        const yMax = Math.ceil((maxFree * 1.1) / GBN / 50) * 50 || 50;
+        const x = (t) => L + ((t - t0) / Math.max(1, t1 - t0)) * (W - L - R);
+        const y = (b) => T + (1 - b / GBN / yMax) * (H - T - B);
+        const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => Math.round(yMax * f));
+        const fmtDay = (t) => {
+          const d = new Date(t);
+          return `${d.getMonth() + 1}/${d.getDate()}`;
+        };
+        const xt = [0, 0.5, 1].map((f) => t0 + (t1 - t0) * f);
+        let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="ドライブの空きの移り変わり">`;
+        svg += `<g class="grid">${ticks.map((g) => `<line x1="${L}" x2="${W - R}" y1="${y(g * GBN)}" y2="${y(g * GBN)}"/>`).join("")}</g>`;
+        svg += ticks.map((g) => `<text x="${L - 6}" y="${y(g * GBN) + 4}" text-anchor="end">${g} GB</text>`).join("");
+        svg += xt.map((t, i) => `<text x="${x(t)}" y="${H - 8}" text-anchor="${["start", "middle", "end"][i]}">${fmtDay(t)}</text>`).join("");
+        const ends = [];
+        plotted.forEach((d, i) => {
+          const pts = log.map((s) => [s.time, (s.drives.find((v) => v.drive === d) || {}).free]).filter((p) => p[1] != null);
+          if (!pts.length) return;
+          svg += `<polyline fill="none" stroke="${color(i)}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="${pts.map((p) => `${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join(" ")}"/>`;
+          const last = pts[pts.length - 1];
+          ends.push({ y: y(last[1]), text: `${dname(d)} ${size(last[1])}` });
+        });
+        // 端の名前が重ならないようにずらす
+        ends.sort((a, b) => a.y - b.y);
+        for (let k = 1; k < ends.length; k++) if (ends[k].y - ends[k - 1].y < 16) ends[k].y = ends[k - 1].y + 16;
+        svg += ends.map((e) => `<text class="end-label" x="${W - R + 6}" y="${e.y + 4}">${esc(e.text)}</text>`).join("");
+        svg += `<line id="chartCross" x1="0" x2="0" y1="${T}" y2="${H - B}" stroke="var(--muted)" stroke-width="1" visibility="hidden"/>`;
+        svg += `<rect x="${L}" y="${T}" width="${W - L - R}" height="${H - T - B}" fill="transparent" id="chartHit"/>`;
+        svg += `</svg><div class="chart-tip" id="chartTip"></div>`;
+        $("chartWrap").innerHTML = svg;
+        const svgEl = $("chartWrap").querySelector("svg");
+        $("chartHit").onmousemove = (ev) => {
+          const r = svgEl.getBoundingClientRect();
+          const px = ((ev.clientX - r.left) / r.width) * W;
+          const t = t0 + ((px - L) / (W - L - R)) * (t1 - t0);
+          const s = log.reduce((a, b) => (Math.abs(b.time - t) < Math.abs(a.time - t) ? b : a));
+          const cx = x(s.time);
+          $("chartCross").setAttribute("x1", cx);
+          $("chartCross").setAttribute("x2", cx);
+          $("chartCross").setAttribute("visibility", "visible");
+          const tip = $("chartTip");
+          tip.innerHTML =
+            `<b>${fmtTime(s.time)}</b><br>` +
+            drives
+              .map((d, i) => {
+                const v = s.drives.find((q) => q.drive === d);
+                return v ? `${i < 2 ? `<span class="legend-line" style="background:${color(i)}"></span>` : ""}${esc(dname(d))} の空き ${size(v.free)}` : "";
+              })
+              .filter(Boolean)
+              .join("<br>");
+          tip.style.display = "block";
+          const left = (cx / W) * r.width;
+          tip.style.left = Math.min(left + 12, r.width - tip.offsetWidth) + "px";
+          tip.style.top = "8px";
+        };
+        $("chartHit").onmouseleave = () => {
+          $("chartCross").setAttribute("visibility", "hidden");
+          $("chartTip").style.display = "none";
+        };
+        // 減る速さ（この2週間の直線の傾き）
+        const since = Date.now() - 14 * DAY;
+        const rate = drives.map((d) => {
+          const pts = freeLog
+            .filter((s) => s.time >= since)
+            .map((s) => [s.time / DAY, (s.drives.find((v) => v.drive === d) || {}).free])
+            .filter((p) => p[1] != null);
+          if (pts.length < 2 || pts[pts.length - 1][0] - pts[0][0] < 1) return `${esc(dname(d))}：記録が1日分たまると、減る速さを出します。`;
+          const n = pts.length;
+          const mx = pts.reduce((a, p) => a + p[0], 0) / n;
+          const my = pts.reduce((a, p) => a + p[1], 0) / n;
+          const k = pts.reduce((a, p) => a + (p[0] - mx) * (p[1] - my), 0) / pts.reduce((a, p) => a + (p[0] - mx) ** 2, 0);
+          const perDay = k / GBN;
+          const lastFree = pts[n - 1][1];
+          const th = (+$("wThreshold").value || 50) * GBN;
+          if (Math.abs(perDay) < 0.1) return `${esc(dname(d))}：この2週間、空きはほぼ変わっていません。`;
+          if (perDay > 0) return `${esc(dname(d))}：この2週間、空きは1日あたり約 ${perDay.toFixed(1)} GB 増えています。`;
+          const left = lastFree > th ? Math.floor((lastFree - th) / -k) : 0;
+          return `${esc(dname(d))}：この2週間、空きは1日あたり約 <b>${(-perDay).toFixed(1)} GB</b> 減っています。` + (left ? `このままだと約 ${left} 日で ${size(th)} を切ります。` : `もう ${size(th)} を切っています。`);
+        });
+        $("chartRate").innerHTML = rate.map((r) => `<div>${r}</div>`).join("");
+        // 表（日ごとの最後の記録）
+        const byDay = new Map();
+        log.forEach((s) => byDay.set(fmtDay(s.time), s));
+        $("chartTable").innerHTML =
+          `<table><tr><th>日</th>${drives.map((d) => `<th>${esc(dname(d))} の空き</th>`).join("")}</tr>` +
+          [...byDay.entries()]
+            .reverse()
+            .map(([day, s]) => `<tr><td>${day}</td>${drives.map((d) => `<td>${size((s.drives.find((v) => v.drive === d) || {}).free || 0)}</td>`).join("")}</tr>`)
+            .join("") +
+          `</table>`;
+      }
+
+      // ---------- 見張りと自動そうじ ----------
+      const DAYS = ["日曜", "月曜", "火曜", "水曜", "木曜", "金曜", "土曜"];
+      $("wDay").innerHTML = DAYS.map((d, i) => `<option value="${i}">${d}</option>`).join("");
+      $("wHour").innerHTML = [...Array(24).keys()].map((h) => `<option value="${h}">${h} 時</option>`).join("");
+      async function loadWatch() {
+        try {
+          const w = await invoke("get_watch");
+          const st = w.settings;
+          $("wNotify").checked = st.notify;
+          $("wThreshold").value = st.threshold_gb;
+          $("wAuto").checked = st.auto_clean;
+          $("wDay").value = st.day;
+          $("wHour").value = st.hour;
+          $("wPc").checked = st.auto_pc;
+          $("wCaches").checked = st.auto_caches;
+          $("wProjects").checked = st.auto_projects;
+          const reg = [];
+          if (w.check_registered) reg.push("見張り");
+          if (w.auto_registered) reg.push("自動そうじ");
+          $("wStatus").innerHTML =
+            (reg.length ? `タスク スケジューラーに登録しています：${reg.join("・")}。` : "タスク スケジューラーには何も登録していません。") +
+            `<br>動かす exe：<span class="path">${esc(w.exe)}</span><br>この exe を別の場所へ動かしたら、もう一度「保存して登録する」を押してください。`;
+          renderChart();
+        } catch (e) {
+          $("wStatus").textContent = errText(e);
+        }
+      }
+      $("wSave").onclick = async () => {
+        const settings = {
+          notify: $("wNotify").checked,
+          threshold_gb: Math.max(1, +$("wThreshold").value || 50),
+          auto_clean: $("wAuto").checked,
+          day: +$("wDay").value,
+          hour: +$("wHour").value,
+          auto_pc: $("wPc").checked,
+          auto_caches: $("wCaches").checked,
+          auto_projects: $("wProjects").checked,
+        };
+        try {
+          await invoke("set_watch", { settings });
+          showMessage("ok", "保存しました。");
+        } catch (e) {
+          showMessage("bad", errText(e));
+        }
+        loadWatch();
+      };
+      $("wTest").onclick = () => invoke("test_toast").catch((e) => showMessage("bad", errText(e)));
+
+      const PROFILE_TEXT = `[profile.dev]\ndebug = "line-tables-only"\n\n[profile.dev.package."*"]\ndebug = false`;
+
       // ---------- 消した履歴 ----------
       function fmtTime(ms) {
         const d = new Date(ms);
@@ -1455,6 +2312,7 @@
 
       function afterChange() {
         refreshDrives();
+        loadFreeLog();
         loadHistory();
         if (projLoaded) loadProjects();
       }
@@ -1544,6 +2402,8 @@
 
       function renderProjects(r) {
         lastProj = r;
+        pre.proj = r;
+        renderPreview();
         const list = r.projects;
         const total = list.reduce((a, p) => a + p.bytes, 0);
         const safeOf = (p) => p.items.filter((it) => it.level === "safe" && it.deletable);
@@ -1620,6 +2480,7 @@
                 <span class="size">${size(p.bytes)}</span>
               </div>
               <div class="stack">${bar}</div>
+              ${p.advice ? `<div class="muted">設定で作業フォルダを小さくできます（「詳しく見る」に案内があります）</div>` : ""}
               <div class="row between">
                 ${sums ? `<div class="lv-sum">${sums}</div>` : `<span class="muted">片づけられるものはありません</span>`}
                 <div class="row">
@@ -1631,6 +2492,14 @@
               <div class="details">
                 <div class="legend">${legend || `<span class="muted">空のフォルダです</span>`}</div>
                 ${items ? `<div class="items"><div class="items-title">片づけられるもの</div><div class="items-grid">${items}</div></div>` : ""}
+                ${
+                  p.advice
+                    ? `<div class="advice"><b>設定で作業フォルダを小さくできます</b>（いま ${size(p.advice.target_bytes)}）<br>
+                  <span class="muted">Cargo.toml に次の設定を足すと、次のビルドからデバッグ情報が減って小さくなります。足したあと一度 target を消すとすぐ小さくなります（次のビルドは全部作り直しです）。ブレークポイントでの変数の表示は少なくなります。</span>
+                  <pre>${esc(PROFILE_TEXT)}</pre>
+                  <span class="row">${p.advice.can_append ? `<button class="primary" data-advice="${i}">Cargo.toml に足す</button>` : `<span class="muted">[profile.dev] がもうあるので、debug の行を手で足してください。</span>`}<button data-reveal="${esc(p.advice.cargo_toml)}">Cargo.toml の場所を開く</button></span></div>`
+                    : ""
+                }
                 <div class="muted">最後の更新：${when(p.newest)}</div>
               </div>
             </div>`;
@@ -1685,6 +2554,23 @@
             }
           };
         });
+        on("button[data-advice]", (b) => {
+          const p = shown[+b.dataset.advice];
+          b.onclick = async () => {
+            const body = `<p>${esc(p.advice.cargo_toml)} の最後に、次を足します。</p><pre>${esc(PROFILE_TEXT)}</pre>`;
+            if (!(await ask(`「${p.name}」の Cargo.toml に設定を足しますか？`, body, "足す", false))) return;
+            try {
+              await invoke("apply_profile_advice", { cargoToml: p.advice.cargo_toml });
+              showMessage("ok", `「${esc(p.name)}」の Cargo.toml に設定を足しました。次のビルドから小さくなります。すぐ小さくしたいときは、Rust の作業フォルダ（target）を消してください。`);
+              loadProjects();
+            } catch (e) {
+              showMessage("bad", errText(e));
+            }
+          };
+        });
+        on("button[data-reveal]", (b) => {
+          b.onclick = () => invoke("reveal_file", { path: b.dataset.reveal }).catch((e) => showMessage("bad", errText(e)));
+        });
         on("button[data-open]", (b) => {
           b.onclick = () => invoke("open_folder", { path: b.dataset.open }).catch((e) => showMessage("bad", errText(e)));
         });
@@ -1701,6 +2587,11 @@
         renderProjDir(s);
         loadHistory();
         loadPlaces();
+        loadWatch();
+        loadFreeLog();
+        document.querySelectorAll("#sec-apps button[data-sys]").forEach((b) => {
+          b.onclick = () => invoke("open_system", { page: b.dataset.sys }).catch((e) => showMessage("bad", errText(e)));
+        });
         loadPc();
         loadCaches();
         renderTargets();

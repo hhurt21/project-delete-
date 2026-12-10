@@ -182,6 +182,22 @@ pub fn free_space(path: &Path) -> Option<u64> {
     Some(free)
 }
 
+/// ドライブの空きと全体の大きさ（バイト）
+#[cfg(windows)]
+pub fn free_and_total(path: &Path) -> Option<(u64, u64)> {
+    use windows::core::PCWSTR;
+    use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    let w: Vec<u16> = path.as_os_str().to_string_lossy().encode_utf16().chain([0]).collect();
+    let (mut free, mut total) = (0u64, 0u64);
+    unsafe { GetDiskFreeSpaceExW(PCWSTR(w.as_ptr()), Some(&mut free), Some(&mut total), None).ok()? };
+    Some((free, total))
+}
+
+#[cfg(not(windows))]
+pub fn free_and_total(_path: &Path) -> Option<(u64, u64)> {
+    None
+}
+
 #[cfg(not(windows))]
 pub fn free_space(_path: &Path) -> Option<u64> {
     None

@@ -224,6 +224,62 @@ pub struct Project {
     pub other: u64,
     pub newest: i64,
     pub items: Vec<Item>,
+    /// 作業フォルダを小さくする設定の案内（大きい target があるのに設定が無いとき）
+    pub advice: Option<Advice>,
+}
+
+#[derive(Serialize)]
+pub struct Advice {
+    pub cargo_toml: String,
+    pub target_bytes: u64,
+    /// [profile.dev] がまだ無いので、ツールから足せる
+    pub can_append: bool,
+}
+
+/// 案内を出す target の大きさ
+const ADVICE_MIN: u64 = 1024 * 1024 * 1024;
+
+/// [profile.dev] の有無と、その中に debug の設定があるか
+pub fn profile_dev_state(toml: &str) -> (bool, bool) {
+    let mut section = String::new();
+    let (mut has_section, mut has_debug) = (false, false);
+    for line in toml.lines() {
+        let t = line.trim();
+        if t.starts_with('[') {
+            section = t.trim_matches(|c| c == '[' || c == ']').trim().to_string();
+            if section == "profile.dev" {
+                has_section = true;
+            }
+            continue;
+        }
+        if section == "profile.dev" {
+            if let Some(rest) = t.strip_prefix("debug") {
+                if rest.trim_start().starts_with('=') {
+                    has_debug = true;
+                }
+            }
+        }
+    }
+    (has_section, has_debug)
+}
+
+fn advice_of(items: &[Item]) -> Option<Advice> {
+    let mut best: Option<Advice> = None;
+    for it in items.iter().filter(|i| i.kind == Kind::RustTarget && i.bytes >= ADVICE_MIN) {
+        let cargo = Path::new(&it.paths[0]).parent()?.join("Cargo.toml");
+        let Ok(txt) = fs::read_to_string(&cargo) else { continue };
+        if !txt.contains("[package]") && !txt.contains("[workspace]") {
+            continue;
+        }
+        let (has_section, has_debug) = profile_dev_state(&txt);
+        if has_debug {
+            continue;
+        }
+        if best.as_ref().is_none_or(|b| b.target_bytes < it.bytes) {
+            best = Some(Advice { cargo_toml: cargo.display().to_string(), target_bytes: it.bytes, can_append: !has_section });
+        }
+    }
+    best
 }
 
 #[derive(Serialize)]
@@ -251,7 +307,22 @@ pub fn list(dir: &Path) -> Result<ProjectsReply, String> {
         .map(|e| {
             let p = e.path();
             let t = tally_dir(&p, &e.file_name().to_string_lossy(), false);
+            let items: Vec<Item> = items_of(t.hits)
+                .into_iter()
+                .map(|mut it| {
+                    // target 以外の名前（target-slim など）は、何に使っているかの手がかりを探す
+                    if it.kind == Kind::RustTarget {
+                        if let Some(name) = Path::new(&it.paths[0]).file_name().map(|n| n.to_string_lossy().into_owned()) {
+                            if !name.eq_ignore_ascii_case("target") {
+                                it.used_by = used_by(&p, &name);
+                            }
+                        }
+                    }
+                    it
+                })
+                .collect();
             Project {
+                advice: advice_of(&items),
                 name: e.file_name().to_string_lossy().into_owned(),
                 path: p.display().to_string(),
                 bytes: t.rust_target + t.node_modules + t.git + t.other,
@@ -262,20 +333,7 @@ pub fn list(dir: &Path) -> Result<ProjectsReply, String> {
                 git: t.git,
                 other: t.other,
                 newest: t.newest,
-                items: items_of(t.hits)
-                    .into_iter()
-                    .map(|mut it| {
-                        // target 以外の名前（target-slim など）は、何に使っているかの手がかりを探す
-                        if it.kind == Kind::RustTarget {
-                            if let Some(name) = Path::new(&it.paths[0]).file_name().map(|n| n.to_string_lossy().into_owned()) {
-                                if !name.eq_ignore_ascii_case("target") {
-                                    it.used_by = used_by(&p, &name);
-                                }
-                            }
-                        }
-                        it
-                    })
-                    .collect(),
+                items,
             }
         })
         .collect();

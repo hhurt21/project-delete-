@@ -329,11 +329,11 @@ pub fn find(key: &str) -> Option<&'static PcDef> {
 
 /// 消してはいけない理由（無ければ None）
 pub fn busy_reason(def: &PcDef) -> Option<String> {
-    let mut running: Vec<String> = crate::procs::list()
-        .into_iter()
-        .map(|p| p.name)
-        .filter(|n| def.procs.iter().any(|x| n.eq_ignore_ascii_case(x)))
-        .collect();
+    let all = crate::procs::list();
+    let hit: Vec<&crate::procs::Proc> =
+        all.iter().filter(|p| def.procs.iter().any(|x| p.name.eq_ignore_ascii_case(x))).collect();
+    crate::procs::remember(&hit);
+    let mut running: Vec<String> = hit.iter().map(|p| p.name.clone()).collect();
     running.sort();
     running.dedup();
     if !running.is_empty() {
@@ -359,7 +359,7 @@ pub fn clean(def: &PcDef, prog: &fsops::Progress) -> PathBuf {
     for dir in &dirs {
         for (p, is_dir, _) in targets_in(dir, cutoff) {
             // 動いているプログラムの入ったフォルダ（インストーラーの途中など）は触らない
-            if is_dir && crate::running_under(&p).is_some() {
+            if is_dir && crate::is_running_under(&p) {
                 continue;
             }
             if is_dir {
@@ -403,4 +403,9 @@ pub fn recycle_bin_size() -> (u64, u64) {
 #[cfg(not(windows))]
 pub fn empty_recycle_bin() -> Result<(), String> {
     Err("Windows だけです".into())
+}
+
+/// 自動そうじで消してよいもの（「安全」だけ）
+pub fn safe_defs() -> impl Iterator<Item = &'static PcDef> {
+    DEFS.iter().filter(|d| d.level == Level::Safe)
 }
