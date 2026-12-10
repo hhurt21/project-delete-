@@ -266,11 +266,11 @@ pub fn busy_reason(def: &CacheDef, dir: &std::path::Path) -> Option<String> {
     if let Some(why) = crate::running_under(dir) {
         return Some(why);
     }
-    let mut running: Vec<String> = crate::procs::list()
-        .into_iter()
-        .map(|p| p.name)
-        .filter(|n| def.procs.iter().any(|x| n.eq_ignore_ascii_case(x)))
-        .collect();
+    let all = crate::procs::list();
+    let hit: Vec<&crate::procs::Proc> =
+        all.iter().filter(|p| def.procs.iter().any(|x| p.name.eq_ignore_ascii_case(x))).collect();
+    crate::procs::remember(&hit);
+    let mut running: Vec<String> = hit.iter().map(|p| p.name.clone()).collect();
     running.sort();
     running.dedup();
     if !running.is_empty() {
@@ -284,4 +284,9 @@ pub fn busy_reason(def: &CacheDef, dir: &std::path::Path) -> Option<String> {
         }
     }
     None
+}
+
+/// 自動そうじで消してよいもの（「安全」だけ）
+pub fn safe_defs() -> Vec<(&'static CacheDef, PathBuf)> {
+    CACHES.iter().filter(|c| c.level == Level::Safe).map(|c| (c, path_of(c))).collect()
 }

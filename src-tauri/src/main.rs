@@ -3,11 +3,14 @@
 mod caches;
 mod fsops;
 mod history;
+mod apps;
 mod kinds;
 mod pcclean;
 mod procs;
 mod projects;
 mod scan;
+mod userfiles;
+mod watch;
 
 use kinds::Kind;
 use serde::{Deserialize, Serialize};
@@ -17,6 +20,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
 use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_dialog::DialogExt;
 
@@ -367,13 +372,17 @@ fn busy_reason(target: &Path) -> Option<String> {
     None
 }
 
+/// dir の中の exe が動いているか（覚えない・黙って飛ばすとき用）
+fn is_running_under(dir: &Path) -> bool {
+    procs::list().iter().any(|p| p.path.as_deref().is_some_and(|x| under(x, dir)))
+}
+
 /// dir の中の exe が動いていれば、その理由
 fn running_under(dir: &Path) -> Option<String> {
-    let mut running: Vec<String> = procs::list()
-        .into_iter()
-        .filter(|p| p.path.as_deref().is_some_and(|x| under(x, dir)))
-        .map(|p| p.name)
-        .collect();
+    let all = procs::list();
+    let hit: Vec<&procs::Proc> = all.iter().filter(|p| p.path.as_deref().is_some_and(|x| under(x, dir))).collect();
+    procs::remember(&hit);
+    let mut running: Vec<String> = hit.iter().map(|p| p.name.clone()).collect();
     running.sort();
     running.dedup();
     (!running.is_empty()).then(|| {
@@ -713,7 +722,225 @@ fn drives_free() -> Vec<DriveFree> {
         .collect()
 }
 
+// ---------- 自分のファイルの見直し・同じファイル ----------
+
+/// 見てよい場所（内蔵ドライブの中）
+fn on_fixed_drive(dir: &Path) -> bool {
+    fixed_drives().iter().any(|d| key(dir).starts_with(&key(Path::new(d))))
+}
+
+#[tauri::command]
+async fn review_files(path: String) -> Result<userfiles::Review, String> {
+    let dir = PathBuf::from(&path);
+    if !on_fixed_drive(&dir) || !dir.is_dir() {
+        return Err("PC の中のフォルダではありません".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || userfiles::review(&dir)).await.map_err(|e| e.to_string())?
+}
+
+#[derive(Serialize, Clone)]
+struct DupProgressMsg {
+    seen: u64,
+    hashed: u64,
+    to_hash: u64,
+}
+
+#[tauri::command]
+async fn find_duplicates(app: AppHandle, roots: Vec<String>, min_mb: u64) -> Result<userfiles::DupReply, String> {
+    let roots: Vec<PathBuf> = roots.iter().map(PathBuf::from).filter(|p| on_fixed_drive(p) && p.is_dir()).collect();
+    if roots.is_empty() {
+        return Err("探す場所を選んでください".into());
+    }
+    let roots = outer_roots(&roots.iter().map(|p| p.display().to_string()).collect::<Vec<_>>());
+    tauri::async_runtime::spawn_blocking(move || {
+        let prog = userfiles::DupProgress { seen: AtomicU64::new(0), hashed: AtomicU64::new(0), to_hash: AtomicU64::new(0) };
+        let done = AtomicBool::new(false);
+        let mut reply = None;
+        std::thread::scope(|sc| {
+            sc.spawn(|| {
+                while !done.load(Ordering::Relaxed) {
+                    let _ = app.emit(
+                        "dup-progress",
+                        DupProgressMsg {
+                            seen: prog.seen.load(Ordering::Relaxed),
+                            hashed: prog.hashed.load(Ordering::Relaxed),
+                            to_hash: prog.to_hash.load(Ordering::Relaxed),
+                        },
+                    );
+                    std::thread::sleep(Duration::from_millis(300));
+                }
+            });
+            reply = Some(userfiles::duplicates(&roots, min_mb.max(1) * 1024 * 1024, &prog));
+            done.store(true, Ordering::Relaxed);
+        });
+        Ok(reply.unwrap())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn trash_files(paths: Vec<String>, permanent: bool, label: String) -> Result<userfiles::TrashReply, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let r = userfiles::trash(&paths, permanent);
+        if r.count > 0 {
+            let freed = match r.disk_freed {
+                Some(d) if d > 0 => d as u64,
+                _ => r.bytes,
+            };
+            let what = if permanent { "消した" } else { "ごみ箱へ送った" };
+            history::add(&format!("{label}（{what}）"), if permanent { freed } else { 0 }, r.count);
+        }
+        Ok(r)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+// ---------- 入っているアプリ ----------
+
+#[tauri::command]
+async fn list_apps() -> Result<Vec<apps::AppInfo>, String> {
+    tauri::async_runtime::spawn_blocking(apps::list).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn uninstall_app(id: String) -> Result<(), String> {
+    apps::uninstall(&id)
+}
+
+// ---------- 消すのを止めたプロセス ----------
+
+#[tauri::command]
+fn get_blockers() -> Vec<procs::Blocker> {
+    let list = procs::take_blockers();
+    procs::mark_shown(&list);
+    list
+}
+
+#[tauri::command]
+async fn close_process(pid: u32, force: bool) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || procs::close(pid, force)).await.map_err(|e| e.to_string())?
+}
+
+// ---------- 空きの移り変わり・知らせ・自動そうじ ----------
+
+#[derive(Serialize)]
+struct WatchState {
+    settings: watch::WatchSettings,
+    /// タスク スケジューラーに登録されているか
+    check_registered: bool,
+    auto_registered: bool,
+    exe: String,
+}
+
+#[tauri::command]
+async fn get_watch() -> Result<WatchState, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let (c, a) = watch::registered();
+        WatchState {
+            settings: watch::load(),
+            check_registered: c,
+            auto_registered: a,
+            exe: std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default(),
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn set_watch(settings: watch::WatchSettings) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        watch::save(&settings)?;
+        watch::apply(&settings)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn free_log() -> Vec<watch::Sample> {
+    watch::record(false);
+    watch::read_log()
+}
+
+#[tauri::command]
+fn test_toast() {
+    watch::toast("Rust 容量そうじ", "知らせはこのように出ます");
+}
+
+// ---------- 作業フォルダを小さくする設定 ----------
+
+const PROFILE_SNIPPET: &str = "# 作業フォルダ（target）を小さくする（Rust 容量そうじが足しました）\n# デバッグ情報を行番号だけにし、部品のデバッグ情報は持たない\n[profile.dev]\ndebug = \"line-tables-only\"\n\n[profile.dev.package.\"*\"]\ndebug = false\n";
+
+#[tauri::command]
+fn apply_profile_advice(cargo_toml: String) -> Result<(), String> {
+    let p = PathBuf::from(&cargo_toml);
+    let base = PathBuf::from(load_settings().projects_dir);
+    if !under(&p, &base) || !p.file_name().is_some_and(|n| n == "Cargo.toml") {
+        return Err("プロジェクトの置き場の中の Cargo.toml ではありません".into());
+    }
+    let txt = fs::read_to_string(&p).map_err(|e| e.to_string())?;
+    let (has_section, _) = projects::profile_dev_state(&txt);
+    if has_section {
+        return Err("[profile.dev] がもうあります。手で debug の行を足してください".into());
+    }
+    let nl = if txt.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut out = txt.clone();
+    if !out.ends_with('\n') {
+        out.push_str(nl);
+    }
+    out.push_str(nl);
+    out.push_str(&PROFILE_SNIPPET.replace('\n', nl));
+    fs::write(&p, out).map_err(|e| e.to_string())
+}
+
+/// ファイルをエクスプローラーで選んだ状態にする
+#[tauri::command]
+fn reveal_file(path: String) -> Result<(), String> {
+    let p = PathBuf::from(&path);
+    if !p.exists() {
+        return Err("見つかりません".into());
+    }
+    std::process::Command::new("explorer.exe")
+        .raw_arg(format!("/select,\"{}\"", p.display()))
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+/// 全プロジェクトの「安全」を消す（自動そうじ用・画面なし）
+fn clean_projects_safe() -> (u64, usize) {
+    let dir = PathBuf::from(load_settings().projects_dir);
+    let Ok(reply) = projects::list(&dir) else { return (0, 0) };
+    let prog = fsops::Progress::default();
+    let mut count = 0;
+    for it in reply.projects.iter().flat_map(|p| &p.items).filter(|i| i.deletable && i.level == kinds::Level::Safe) {
+        for path in &it.paths {
+            let p = PathBuf::from(path);
+            if kinds::classify(&p) != Some(it.kind) || item_busy_reason(&p, it.kind).is_some() {
+                continue;
+            }
+            fsops::remove_tree(&p, &prog);
+            count += 1;
+        }
+    }
+    (prog.freed.load(Ordering::Relaxed), count)
+}
+
 fn main() {
+    // タスク スケジューラーから（画面を出さない）
+    let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a == "--check") {
+        watch::run_check();
+        return;
+    }
+    if args.iter().any(|a| a == "--auto") {
+        watch::run_auto();
+        return;
+    }
+    watch::record(false);
     let shared: Shared = Arc::new(App::default());
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -740,6 +967,19 @@ fn main() {
             open_system,
             get_pc_items,
             clean_pc,
+            review_files,
+            find_duplicates,
+            trash_files,
+            list_apps,
+            uninstall_app,
+            get_blockers,
+            close_process,
+            get_watch,
+            set_watch,
+            free_log,
+            test_toast,
+            apply_profile_advice,
+            reveal_file,
         ])
         .run(tauri::generate_context!())
         .expect("起動できませんでした");
