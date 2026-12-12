@@ -1,5 +1,7 @@
 //! 自分のファイルの見直し（ダウンロードなど）・同じファイル探し・展開済みの圧縮ファイル
 //! ここで一覧に出したものだけ、ごみ箱へ送る／消すことができる
+#[allow(unused_imports)]
+use crate::ssort::SSort;
 use crate::fsops::{self, mtime_ms};
 use rayon::prelude::*;
 use serde::Serialize;
@@ -170,7 +172,7 @@ pub fn review(dir: &Path) -> Result<Review, String> {
             e.pair = Some(arc.clone());
         }
     }
-    entries.sort_by(|a, b| b.bytes.cmp(&a.bytes));
+    entries.ssort_by(|a, b| b.bytes.cmp(&a.bytes));
     for e in &entries {
         listed_insert(Path::new(&e.path), None);
     }
@@ -291,7 +293,7 @@ pub fn duplicates(roots: &[PathBuf], min: u64, prog: &DupProgress) -> DupReply {
     }
     let mut files = files.into_inner().unwrap();
     // 同じ場所が重なって入ったものは1つに
-    files.sort_by(|a, b| key(&a.1).cmp(&key(&b.1)));
+    files.ssort_by(|a, b| key(&a.1).cmp(&key(&b.1)));
     files.dedup_by(|a, b| key(&a.1) == key(&b.1));
     let mut by_size: HashMap<u64, Vec<(PathBuf, i64)>> = HashMap::new();
     for (len, p, t) in files {
@@ -325,12 +327,12 @@ pub fn duplicates(roots: &[PathBuf], min: u64, prog: &DupProgress) -> DupReply {
             m.into_values().filter(|g| g.len() > 1).map(move |g| (len, g)).collect::<Vec<_>>()
         })
         .collect();
-    groups.sort_by(|a, b| (b.0 * (b.1.len() as u64 - 1)).cmp(&(a.0 * (a.1.len() as u64 - 1))));
+    groups.ssort_by(|a, b| (b.0 * (b.1.len() as u64 - 1)).cmp(&(a.0 * (a.1.len() as u64 - 1))));
     let mut gmap = HashMap::new();
     let mut out = Vec::new();
     for (i, (len, mut g)) in groups.into_iter().enumerate() {
         let id = i as u64 + 1;
-        g.sort_by(|a, b| a.0.cmp(&b.0));
+        g.ssort_by(|a, b| a.0.cmp(&b.0));
         for (p, _) in &g {
             listed_insert(p, Some(id));
         }

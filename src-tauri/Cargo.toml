@@ -1,6 +1,6 @@
 [package]
 name = "rust-cleaner"
-version = "0.1.0"
+version = "0.2.0"
 description = "Rust の作業フォルダ（target）とダウンロード置き場の容量を減らす"
 edition = "2021"
 
@@ -30,7 +30,8 @@ windows = { version = "0.58", features = [
 winreg = "0.56.0"
 
 [profile.release]
-opt-level = 3
+# 2026-12-13：大きさ優先（重い計算はしないツールなので速さはほぼ同じ）。3 → "s"
+opt-level = "s"
 lto = true
 codegen-units = 1
 strip = true

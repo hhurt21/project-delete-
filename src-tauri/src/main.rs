@@ -1,5 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[allow(unused_imports)]
+use crate::ssort::SSort;
+mod ssort;
 mod caches;
 mod fsops;
 mod history;
@@ -248,7 +251,7 @@ fn key(p: &Path) -> String {
 fn outer_roots(roots: &[String]) -> Vec<PathBuf> {
     let mut paths: Vec<PathBuf> = roots.iter().map(PathBuf::from).filter(|p| p.is_dir()).collect();
     // 短い（外側の）方から入れる
-    paths.sort_by_key(|p| key(p).len());
+    paths.ssort_by_key(|p| key(p).len());
     let mut out: Vec<PathBuf> = Vec::new();
     for p in paths {
         if !out.iter().any(|o| key(o).trim_end_matches('\\') == key(&p).trim_end_matches('\\') || under(&p, o)) {
@@ -383,7 +386,7 @@ fn running_under(dir: &Path) -> Option<String> {
     let hit: Vec<&procs::Proc> = all.iter().filter(|p| p.path.as_deref().is_some_and(|x| under(x, dir))).collect();
     procs::remember(&hit);
     let mut running: Vec<String> = hit.iter().map(|p| p.name.clone()).collect();
-    running.sort();
+    running.ssort();
     running.dedup();
     (!running.is_empty()).then(|| {
         format!("この中のプログラムが動いています（{}）。閉じてからもう一度押してください", running.join("、"))
@@ -565,7 +568,7 @@ fn entries_of(dir: &Path, limit: usize) -> Result<Vec<Entry>, String> {
             })
         })
         .collect();
-    out.sort_by(|a, b| b.bytes.cmp(&a.bytes));
+    out.ssort_by(|a, b| b.bytes.cmp(&a.bytes));
     out.truncate(limit);
     Ok(out)
 }
