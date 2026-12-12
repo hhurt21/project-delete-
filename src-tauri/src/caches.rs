@@ -1,4 +1,6 @@
 //! 全プロジェクト共通のキャッシュ（Cargo・pip・npm・Nuitka など）
+#[allow(unused_imports)]
+use crate::ssort::SSort;
 use crate::fsops::measure;
 use crate::kinds::Level;
 use rayon::prelude::*;
@@ -253,7 +255,7 @@ pub fn list() -> Vec<CacheInfo> {
         // 小さすぎるものは出さない（消しても変わらない）
         .filter(|c| c.bytes >= 1024 * 1024)
         .collect();
-    out.sort_by(|a, b| a.level.cmp(&b.level).then(b.bytes.cmp(&a.bytes)));
+    out.ssort_by(|a, b| a.level.cmp(&b.level).then(b.bytes.cmp(&a.bytes)));
     out
 }
 
@@ -271,7 +273,7 @@ pub fn busy_reason(def: &CacheDef, dir: &std::path::Path) -> Option<String> {
         all.iter().filter(|p| def.procs.iter().any(|x| p.name.eq_ignore_ascii_case(x))).collect();
     crate::procs::remember(&hit);
     let mut running: Vec<String> = hit.iter().map(|p| p.name.clone()).collect();
-    running.sort();
+    running.ssort();
     running.dedup();
     if !running.is_empty() {
         return Some(format!("{} が動いています。終わってからもう一度押してください", running.join("、")));

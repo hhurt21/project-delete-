@@ -1,5 +1,7 @@
 //! PC 全体のそうじ（一時ファイル・ブラウザーの控え・シェーダー・ごみ箱など）
 //! 管理者の権限が要る場所（Windows Update の控えなど）は扱わず、Windows の「ディスク クリーンアップ」に任せる
+#[allow(unused_imports)]
+use crate::ssort::SSort;
 use crate::fsops::{self, measure};
 use crate::kinds::Level;
 use rayon::prelude::*;
@@ -319,7 +321,7 @@ pub fn list() -> Vec<PcItem> {
         })
         .filter(|c| c.bytes >= 1024 * 1024)
         .collect();
-    out.sort_by(|a, b| a.level.cmp(&b.level).then(b.bytes.cmp(&a.bytes)));
+    out.ssort_by(|a, b| a.level.cmp(&b.level).then(b.bytes.cmp(&a.bytes)));
     out
 }
 
@@ -334,7 +336,7 @@ pub fn busy_reason(def: &PcDef) -> Option<String> {
         all.iter().filter(|p| def.procs.iter().any(|x| p.name.eq_ignore_ascii_case(x))).collect();
     crate::procs::remember(&hit);
     let mut running: Vec<String> = hit.iter().map(|p| p.name.clone()).collect();
-    running.sort();
+    running.ssort();
     running.dedup();
     if !running.is_empty() {
         return Some(format!("{} が動いています。閉じてからもう一度押してください", running.join("、")));

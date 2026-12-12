@@ -1,4 +1,6 @@
 //! Rust の作業フォルダ（cargo の target）を探す
+#[allow(unused_imports)]
+use crate::ssort::SSort;
 use crate::fsops::{measure, Measure};
 use rayon::prelude::*;
 use serde::Serialize;
@@ -119,7 +121,7 @@ pub fn inspect(target: &Path) -> TargetInfo {
             }
         }
     }
-    parts.sort_by(|a, b| b.bytes.cmp(&a.bytes));
+    parts.ssort_by(|a, b| b.bytes.cmp(&a.bytes));
     let project = target.parent().unwrap_or(target);
     TargetInfo {
         path: target.display().to_string(),

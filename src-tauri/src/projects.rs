@@ -1,4 +1,6 @@
 //! プロジェクトの置き場（例: D:\claude）の中を、フォルダごとに測る
+#[allow(unused_imports)]
+use crate::ssort::SSort;
 use crate::fsops::measure;
 use crate::kinds::{self, Kind, Level};
 use crate::scan::{incremental_dirs, inspect};
@@ -172,7 +174,7 @@ fn used_by(project: &Path, name: &str) -> Vec<String> {
             }
         }
     }
-    out.sort();
+    out.ssort();
     out
 }
 
@@ -196,7 +198,7 @@ fn items_of(hits: Vec<Hit>) -> Vec<Item> {
     let mut items: Vec<Item> = groups
         .into_iter()
         .map(|((kind, deletable, restore, _), (mut paths, bytes, newest))| {
-            paths.sort();
+            paths.ssort();
             let info = kinds::info(kind);
             let note = if !deletable && kind != Kind::View {
                 "戻し方（requirements.txt など）が見つからないので、このツールでは消しません"
@@ -206,7 +208,7 @@ fn items_of(hits: Vec<Hit>) -> Vec<Item> {
             Item { kind, level: info.level, lang: info.lang, title: info.title, note, restore, paths, bytes, newest, deletable, used_by: Vec::new() }
         })
         .collect();
-    items.sort_by(|a, b| a.level.cmp(&b.level).then(b.bytes.cmp(&a.bytes)));
+    items.ssort_by(|a, b| a.level.cmp(&b.level).then(b.bytes.cmp(&a.bytes)));
     items
 }
 
@@ -337,6 +339,6 @@ pub fn list(dir: &Path) -> Result<ProjectsReply, String> {
             }
         })
         .collect();
-    projects.sort_by(|a, b| b.bytes.cmp(&a.bytes));
+    projects.ssort_by(|a, b| b.bytes.cmp(&a.bytes));
     Ok(ProjectsReply { dir: dir.display().to_string(), projects, loose_bytes, seconds: started.elapsed().as_secs_f64() })
 }

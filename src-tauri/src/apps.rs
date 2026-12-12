@@ -1,4 +1,6 @@
 //! 入っているアプリの一覧（大きさ・入れた日・最後に使った日）とアンインストール
+#[allow(unused_imports)]
+use crate::ssort::SSort;
 use crate::fsops::measure;
 use rayon::prelude::*;
 use serde::Serialize;
@@ -229,10 +231,10 @@ pub fn list() -> Vec<AppInfo> {
         })
         .collect();
     // 同じ名前が 64bit と 32bit の両方に出ることがあるので1つに
-    apps.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then(b.bytes.cmp(&a.bytes)));
+    apps.ssort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then(b.bytes.cmp(&a.bytes)));
     apps.dedup_by(|a, b| a.name.eq_ignore_ascii_case(&b.name) && a.version == b.version);
     // 同じ場所に入っているもの（追加パックなど）は、名前の短い1つだけで数える
-    apps.sort_by(|a, b| a.name.chars().count().cmp(&b.name.chars().count()).then(a.name.cmp(&b.name)));
+    apps.ssort_by(|a, b| a.name.chars().count().cmp(&b.name.chars().count()).then(a.name.cmp(&b.name)));
     let mut owner: HashMap<String, String> = HashMap::new();
     for a in apps.iter_mut() {
         let k = a.location.to_lowercase().trim_end_matches('\\').to_string();
@@ -249,7 +251,7 @@ pub fn list() -> Vec<AppInfo> {
             }
         }
     }
-    apps.sort_by(|a, b| b.bytes.cmp(&a.bytes));
+    apps.ssort_by(|a, b| b.bytes.cmp(&a.bytes));
     *UNINSTALL.lock().unwrap() = Some(map);
     apps
 }
