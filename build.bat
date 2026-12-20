@@ -8,5 +8,9 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
+if exist "%~dp0..\_cargo-target\release\rust-cleaner.exe" (
+  if not exist "%~dp0src-tauri\target\release" mkdir "%~dp0src-tauri\target\release"
+  copy /Y "%~dp0..\_cargo-target\release\rust-cleaner.exe" "%~dp0src-tauri\target\release\rust-cleaner.exe" >nul
+)
 echo できました: %~dp0src-tauri\target\release\rust-cleaner.exe
 pause

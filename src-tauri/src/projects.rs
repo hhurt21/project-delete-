@@ -142,6 +142,22 @@ pub struct Item {
     pub deletable: bool,
     /// target 以外の作業フォルダの名前が出てくるスクリプト・設定（プロジェクトからの場所）
     pub used_by: Vec<String>,
+    /// 全プロジェクトの作業フォルダをひとまとめにした置き場（.cargo\config.toml の target-dir）
+    pub shared: bool,
+}
+
+/// name がそのままの名前で出てくるか（_cargo-target を探すときに _cargo-target-slim を数えない）
+fn mentions(txt: &str, name: &str) -> bool {
+    let part = |c: char| c.is_alphanumeric() || c == '-' || c == '_';
+    txt.match_indices(name).any(|(i, _)| !txt[..i].ends_with(part) && !txt[i + name.len()..].starts_with(part))
+}
+
+/// 置き場の .cargo\config.toml で決めた、ひとまとめの作業フォルダ
+fn shared_target(dir: &Path) -> Option<String> {
+    let txt = fs::read_to_string(dir.join(".cargo").join("config.toml")).ok()?;
+    let v = txt.lines().find_map(|l| l.trim().strip_prefix("target-dir")?.trim_start().strip_prefix('='))?;
+    let v = v.trim().trim_start_matches(['"', '\'']).split(['"', '\'']).next()?;
+    Some(dir.join(v.replace('/', "\\")).display().to_string().to_lowercase())
 }
 
 /// プロジェクトの中のスクリプト・設定から、name が書かれているファイルを探す（3段まで・最大3件）
@@ -155,7 +171,7 @@ fn used_by(project: &Path, name: &str) -> Vec<String> {
             let Ok(ft) = e.file_type() else { continue };
             let fname = e.file_name().to_string_lossy().to_lowercase();
             if ft.is_dir() {
-                let skip = fname.starts_with("target") || matches!(fname.as_str(), "node_modules" | ".git" | ".venv" | "venv");
+                let skip = fname.starts_with("target") || fname.starts_with("_cargo") || matches!(fname.as_str(), "node_modules" | ".git" | ".venv" | "venv");
                 if !skip && depth < 3 && !ft.is_symlink() {
                     stack.push((e.path(), depth + 1));
                 }
@@ -165,7 +181,7 @@ fn used_by(project: &Path, name: &str) -> Vec<String> {
             if !EXTS.contains(&ext) || fname == ".gitignore" || e.metadata().map(|m| m.len() > 1_000_000).unwrap_or(true) {
                 continue;
             }
-            if fs::read_to_string(e.path()).is_ok_and(|txt| txt.contains(name)) {
+            if fs::read_to_string(e.path()).is_ok_and(|txt| mentions(&txt, name)) {
                 let rel = e.path().strip_prefix(project).map(|r| r.display().to_string()).unwrap_or_default();
                 out.push(rel);
                 if out.len() >= 3 {
@@ -181,7 +197,9 @@ fn used_by(project: &Path, name: &str) -> Vec<String> {
 fn items_of(hits: Vec<Hit>) -> Vec<Item> {
     // (種類, 消せるか, 戻し方) ごとにまとめる。「見るだけ」と Rust の作業フォルダは1つずつ
     // （target・target-slim など用途が違うので、別々に選んで消せるようにする）
-    let mut groups: BTreeMap<(Kind, bool, Option<String>, String), (Vec<String>, u64, i64)> = BTreeMap::new();
+    type GroupKey = (Kind, bool, Option<String>, String);
+    type GroupVal = (Vec<String>, u64, i64);
+    let mut groups: BTreeMap<GroupKey, GroupVal> = BTreeMap::new();
     for h in hits {
         let restore = kinds::restore(h.kind, &h.path);
         let deletable = kinds::deletable(h.kind, &h.path);
@@ -205,7 +223,7 @@ fn items_of(hits: Vec<Hit>) -> Vec<Item> {
             } else {
                 info.note
             };
-            Item { kind, level: info.level, lang: info.lang, title: info.title, note, restore, paths, bytes, newest, deletable, used_by: Vec::new() }
+            Item { kind, level: info.level, lang: info.lang, title: info.title, note, restore, paths, bytes, newest, deletable, used_by: Vec::new(), shared: false }
         })
         .collect();
     items.ssort_by(|a, b| a.level.cmp(&b.level).then(b.bytes.cmp(&a.bytes)));
@@ -303,6 +321,7 @@ pub fn list(dir: &Path) -> Result<ProjectsReply, String> {
         .filter_map(|e| e.metadata().ok())
         .map(|m| m.len())
         .sum();
+    let shared = shared_target(dir);
     let mut projects: Vec<Project> = entries
         .par_iter()
         .filter(|e| e.file_type().is_ok_and(|t| t.is_dir() && !t.is_symlink()))
@@ -316,7 +335,12 @@ pub fn list(dir: &Path) -> Result<ProjectsReply, String> {
                     if it.kind == Kind::RustTarget {
                         if let Some(name) = Path::new(&it.paths[0]).file_name().map(|n| n.to_string_lossy().into_owned()) {
                             if !name.eq_ignore_ascii_case("target") {
-                                it.used_by = used_by(&p, &name);
+                                it.shared = shared.as_ref().is_some_and(|s| *s == it.paths[0].to_lowercase());
+                                // 置き場の直下にある作業フォルダは、ほかのプロジェクトのスクリプトも見る
+                                let whole = Path::new(&it.paths[0]) == p;
+                                if !it.shared {
+                                    it.used_by = used_by(if whole { dir } else { &p }, &name);
+                                }
                             }
                         }
                     }

@@ -202,3 +202,72 @@ pub fn free_and_total(_path: &Path) -> Option<(u64, u64)> {
 pub fn free_space(_path: &Path) -> Option<u64> {
     None
 }
+
+/// cutoff_ms より古いファイルの合計サイズ（ミリ秒）を測る
+pub fn measure_old(dir: &Path, cutoff_ms: i64) -> u64 {
+    let Ok(rd) = fs::read_dir(dir) else { return 0 };
+    let entries: Vec<_> = rd.flatten().collect();
+    entries
+        .par_iter()
+        .map(|e| {
+            let Ok(ft) = e.file_type() else { return 0 };
+            if ft.is_symlink() {
+                0
+            } else if ft.is_dir() {
+                measure_old(&e.path(), cutoff_ms)
+            } else {
+                match e.metadata() {
+                    Ok(m) => {
+                        let t = mtime_ms(&m);
+                        if t > 0 && t < cutoff_ms { m.len() } else { 0 }
+                    }
+                    Err(_) => 0,
+                }
+            }
+        })
+        .sum()
+}
+
+/// cutoff_ms より古いファイルだけを消し、空になったサブフォルダを片付ける
+pub fn remove_old_files(dir: &Path, cutoff_ms: i64, p: &Progress) {
+    remove_old_inner(dir, cutoff_ms, p, false);
+}
+
+fn remove_old_inner(dir: &Path, cutoff_ms: i64, p: &Progress, remove_self: bool) -> bool {
+    let Ok(rd) = fs::read_dir(dir) else { return false };
+    let entries: Vec<_> = rd.flatten().collect();
+    let mut all_empty = true;
+    for e in entries {
+        let path = e.path();
+        let Ok(ft) = e.file_type() else {
+            all_empty = false;
+            continue;
+        };
+        if ft.is_symlink() {
+            all_empty = false;
+        } else if ft.is_dir() {
+            if !remove_old_inner(&path, cutoff_ms, p, true) {
+                all_empty = false;
+            }
+        } else if let Ok(m) = e.metadata() {
+            let t = mtime_ms(&m);
+            if t > 0 && t < cutoff_ms {
+                let len = m.len();
+                match remove_file_force(&path) {
+                    Ok(()) => {
+                        p.freed.fetch_add(len, Ordering::Relaxed);
+                    }
+                    Err(err) => {
+                        p.fail(&path, &err);
+                        all_empty = false;
+                    }
+                }
+            } else {
+                all_empty = false;
+            }
+        } else {
+            all_empty = false;
+        }
+    }
+    remove_self && all_empty && fs::remove_dir(dir).is_ok()
+}

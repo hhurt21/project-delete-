@@ -15,6 +15,10 @@ pub struct Part {
     pub newest: i64,
     /// この中の incremental（途中の記録）の合計
     pub incremental: u64,
+    /// 14日以上使われていない中間キャッシュの合計
+    pub old_bytes: u64,
+    /// exe 等を除いた中間キャッシュ全体の合計
+    pub cache_bytes: u64,
 }
 
 #[derive(Serialize, Clone)]
@@ -28,7 +32,22 @@ pub struct TargetInfo {
     pub bytes: u64,
     pub newest: i64,
     pub incremental: u64,
+    /// 14日以上使われていない中間キャッシュの合計
+    pub old_bytes: u64,
+    /// exe 等を除いた中間キャッシュ全体の合計
+    pub cache_bytes: u64,
     pub parts: Vec<Part>,
+}
+
+const OLD_DAYS_MS: i64 = 14 * 86_400_000;
+const CACHE_SUBDIRS: &[&str] = &["deps", "incremental", "build", ".fingerprint", "examples"];
+
+pub fn old_cutoff_ms() -> i64 {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0);
+    now.saturating_sub(OLD_DAYS_MS)
 }
 
 /// 中に入らないフォルダ（小文字で比べる）
@@ -90,7 +109,45 @@ pub fn incremental_dirs(target: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
+/// target の中の古い中間キャッシュ対象フォルダ全部（deps / incremental / build / .fingerprint / examples）
+pub fn old_cache_dirs(target: &Path) -> Vec<PathBuf> {
+    let Ok(rd) = fs::read_dir(target) else { return Vec::new() };
+    rd.flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir() && !t.is_symlink()))
+        .flat_map(|e| old_cache_dirs_in_part(&e.path()))
+        .collect()
+}
+
+fn old_cache_dirs_in_part(part: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for &sub in CACHE_SUBDIRS {
+        let d = part.join(sub);
+        if d.is_dir() {
+            out.push(d);
+        }
+    }
+    if let Ok(rd) = fs::read_dir(part) {
+        for e in rd.flatten() {
+            if !e.file_type().is_ok_and(|t| t.is_dir() && !t.is_symlink()) {
+                continue;
+            }
+            let name = e.file_name().to_string_lossy().into_owned();
+            if CACHE_SUBDIRS.contains(&name.as_str()) {
+                continue;
+            }
+            for &sub in CACHE_SUBDIRS {
+                let d = e.path().join(sub);
+                if d.is_dir() {
+                    out.push(d);
+                }
+            }
+        }
+    }
+    out
+}
+
 pub fn inspect(target: &Path) -> TargetInfo {
+    let cutoff = old_cutoff_ms();
     let mut parts = Vec::new();
     let mut loose = Measure::default();
     if let Ok(rd) = fs::read_dir(target) {
@@ -105,11 +162,19 @@ pub fn inspect(target: &Path) -> TargetInfo {
                 let p = e.path();
                 let m = measure(&p);
                 let incremental = incremental_dirs_in_part(&p).iter().map(|d| measure(d).bytes).sum();
+                let cache_dirs = old_cache_dirs_in_part(&p);
+                let cache_bytes = cache_dirs.iter().map(|d| measure(d).bytes).sum();
+                let old_bytes = cache_dirs
+                    .iter()
+                    .map(|d| crate::fsops::measure_old(d, cutoff))
+                    .sum();
                 Some(Part {
                     name: e.file_name().to_string_lossy().into_owned(),
                     bytes: m.bytes,
                     newest: m.newest,
                     incremental,
+                    old_bytes,
+                    cache_bytes,
                 })
             })
             .collect();
@@ -130,6 +195,8 @@ pub fn inspect(target: &Path) -> TargetInfo {
         bytes: parts.iter().map(|p| p.bytes).sum::<u64>() + loose.bytes,
         newest: parts.iter().map(|p| p.newest).max().unwrap_or(0),
         incremental: parts.iter().map(|p| p.incremental).sum(),
+        old_bytes: parts.iter().map(|p| p.old_bytes).sum(),
+        cache_bytes: parts.iter().map(|p| p.cache_bytes).sum(),
         parts,
     }
 }

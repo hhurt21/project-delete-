@@ -751,6 +751,58 @@
         gap: 12px;
         font-size: 14px;
       }
+      .c-own {
+        background: var(--c-rust);
+      }
+      .c-inc {
+        background: var(--c-node);
+      }
+      .c-dep {
+        background: var(--c-git);
+      }
+      .c-out {
+        background: var(--c-other);
+      }
+      #inGroups {
+        display: grid;
+        gap: 8px;
+        margin-top: 8px;
+      }
+      .in-head {
+        margin: 8px 0 0;
+        font-size: 15px;
+        font-weight: 700;
+      }
+      .in-row {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr) 150px 90px auto;
+        gap: 10px;
+        align-items: center;
+        padding: 5px 0;
+        border-top: 1px dashed var(--line);
+      }
+      .in-row input[type="checkbox"] {
+        width: 22px;
+        height: 22px;
+      }
+      .in-row .name2 {
+        overflow-wrap: anywhere;
+      }
+      .in-row .item-note {
+        overflow-wrap: anywhere;
+      }
+      .in-bar {
+        position: sticky;
+        bottom: 0;
+        padding: 10px 12px;
+        margin: 8px 0 0;
+        background: var(--panel);
+        border: 2px solid var(--accent);
+        border-radius: 10px;
+      }
+      .in-bar[hidden] {
+        display: none;
+      }
       .hist {
         display: grid;
         max-width: 900px;
@@ -779,6 +831,7 @@
         <a href="#sec-apps">アプリ</a>
         <a href="#sec-watch">空きの移り変わり</a>
         <a href="#sec-proj">プロジェクト</a>
+        <a href="#sec-inside">作業フォルダの中身</a>
         <a href="#sec-target">Rust の target</a>
         <a href="#sec-cache">キャッシュ</a>
         <a href="#sec-hist">履歴</a>
@@ -934,6 +987,7 @@
         <div class="row">
           <button class="primary" id="projBtn">測る</button>
           <button id="projDirBtn">置き場を変える</button>
+          <button id="sharedTargetBtn">共有 target を設定</button>
         </div>
         <div class="status muted" id="projStatus">「測る」を押すと、フォルダごとの大きさを出します。</div>
         <div class="summary" id="projSummary"></div>
@@ -959,8 +1013,40 @@
         <div class="projects" id="projects"></div>
       </section>
 
+      <section id="sec-inside">
+        <h2>8. Rust の作業フォルダの中身（プロジェクト別）</h2>
+        <p class="muted">
+          _cargo-target など、ひとまとめにした作業フォルダの中を、どのプロジェクトのものか分けて出します。プロジェクトごとにも、1件ずつでも消せます。ソース（src や
+          Cargo.toml）には触りません。
+        </p>
+        <div class="chips" id="inTargets"><span class="muted">作業フォルダを探しています…</span></div>
+        <div class="status muted" id="inStatus"></div>
+        <div class="summary" id="inSummary"></div>
+        <div class="row filters" id="inFilters" hidden>
+          <label
+            >並べ方
+            <select id="inSort">
+              <option value="size">大きい順</option>
+              <option value="old">古い順</option>
+              <option value="name">名前順</option>
+            </select></label
+          >
+          <label
+            >作り方
+            <select id="inProfile">
+              <option value="">すべて</option>
+            </select></label
+          >
+          <label>名前で絞る <input type="search" id="inQ" /></label>
+          <button id="inReload">測り直す</button>
+          <button id="inOpen">フォルダを開く</button>
+        </div>
+        <div id="inGroups"></div>
+        <div class="in-bar row between" id="inBar" hidden></div>
+      </section>
+
       <section id="sec-roots">
-        <h2>8. 探す場所</h2>
+        <h2>9. 探す場所</h2>
         <p class="muted">
           この場所の中から、Rust の作業フォルダ（cargo が作る target
           フォルダ）を探します。
@@ -977,7 +1063,7 @@
       </section>
 
       <section id="sec-target">
-        <h2>9. Rust の作業フォルダ（target）</h2>
+        <h2>10. Rust の作業フォルダ（target）</h2>
         <div class="summary" id="summary"></div>
         <div class="row" id="bulk"></div>
         <details class="help">
@@ -1009,7 +1095,7 @@
       </section>
 
       <section id="sec-cache">
-        <h2>10. 全体のキャッシュ</h2>
+        <h2>11. 全体のキャッシュ</h2>
         <p class="muted">
           すべてのプロジェクトで共通に使う、ダウンロードした部品や控えの置き場です（Rust・Python・JS・Go・Java・C#・AI のモデル）。
         </p>
@@ -1021,7 +1107,7 @@
       </section>
 
       <section id="sec-hist">
-        <h2>11. 消した履歴</h2>
+        <h2>12. 消した履歴</h2>
         <div class="summary" id="histSummary"></div>
         <div id="history"></div>
       </section>
@@ -1284,8 +1370,10 @@
         const list = [...targets.values()].sort((a, b) => b.bytes - a.bytes);
         const total = list.reduce((s, t) => s + t.bytes, 0);
         const inc = list.reduce((s, t) => s + t.incremental, 0);
+        const oldTotal = list.reduce((s, t) => s + (t.old_bytes || 0), 0);
+        const cacheTotal = list.reduce((s, t) => s + (t.cache_bytes || 0), 0);
         $("summary").innerHTML = list.length
-          ? `<span><span class="big">${size(total)}</span>（${list.length} 個の合計）</span><span>うち途中の記録 <b>${size(inc)}</b></span>`
+          ? `<span><span class="big">${size(total)}</span>（${list.length} 個の合計）</span><span>うち途中の記録 <b>${size(inc)}</b>${cacheTotal ? ` ／ 中間キャッシュ <b>${size(cacheTotal)}</b>` : ""}${oldTotal ? ` ／ 14日超 <b>${size(oldTotal)}</b>` : ""}</span>`
           : `<span class="muted">${scanning ? "探しています…" : "見つかったものはまだありません。"}</span>`;
 
         $("bulk").innerHTML = "";
@@ -1295,6 +1383,20 @@
           b.textContent = `途中の記録を全部まとめて消す（${size(inc)}）`;
           b.onclick = () =>
             cleanAllIncremental(list.filter((t) => t.incremental > 0));
+          $("bulk").append(b);
+        }
+        if (oldTotal > 0 && !scanning) {
+          const b = document.createElement("button");
+          b.textContent = `14日超の古い記録だけ消す（${size(oldTotal)}）`;
+          b.onclick = () =>
+            cleanAllOld(list.filter((t) => (t.old_bytes || 0) > 0));
+          $("bulk").append(b);
+        }
+        if (cacheTotal > 0 && !scanning) {
+          const b = document.createElement("button");
+          b.textContent = `中間キャッシュだけ全部消す（exe 残す・${size(cacheTotal)}）`;
+          b.onclick = () =>
+            cleanAllCacheOnly(list.filter((t) => (t.cache_bytes || 0) > 0));
           $("bulk").append(b);
         }
 
@@ -1322,7 +1424,10 @@
               <div class="bar" title="濃い部分が途中の記録"><div style="width:${pct}%"></div></div>
               <div class="row">
                 ${t.incremental ? `<button class="primary" data-i="${i}" data-act="incremental" ${scanning || busy ? "disabled" : ""}>途中の記録だけ消す（${size(t.incremental)}）</button>` : ""}
+                ${t.old_bytes ? `<button data-i="${i}" data-act="old_14d" ${scanning || busy ? "disabled" : ""}>古い記録だけ消す（14日超・${size(t.old_bytes)}）</button>` : ""}
+                ${t.cache_bytes ? `<button data-i="${i}" data-act="cache_only" ${scanning || busy ? "disabled" : ""}>キャッシュだけ消す（exe 残す・${size(t.cache_bytes)}）</button>` : ""}
                 <button class="danger" data-i="${i}" data-act="all" ${scanning || busy ? "disabled" : ""}>全部消す（${size(t.bytes)}）</button>
+                <button data-i="${i}" data-act="inside" ${scanning || busy ? "disabled" : ""}>中身をプロジェクト別に見る</button>
                 <button data-i="${i}" data-act="open">フォルダを開く</button>
               </div>
               <div class="parts">${parts}</div>
@@ -1337,6 +1442,8 @@
             if (b.dataset.part != null) {
               b.onclick = () =>
                 cleanTarget(t, "part", t.parts[+b.dataset.part]);
+            } else if (b.dataset.act === "inside") {
+              b.onclick = () => showInside(t.path);
             } else if (b.dataset.act === "open") {
               b.onclick = () =>
                 invoke("open_folder", { path: t.path }).catch((e) =>
@@ -1354,6 +1461,14 @@
           amount = t.incremental;
           title = `「${t.name}」の途中の記録を消しますか？`;
           body = `<p>${size(amount)} 減ります。次のビルドで自分のコードを1回だけ全部作り直します（目安：数十秒〜数分）。</p>`;
+        } else if (mode === "old_14d") {
+          amount = t.old_bytes || 0;
+          title = `「${t.name}」の14日超の古い記録を消しますか？`;
+          body = `<p>${size(amount)} 減ります。14日以上使われていない中間ファイルだけを消します。最近のキャッシュと exe は残ります。</p>`;
+        } else if (mode === "cache_only") {
+          amount = t.cache_bytes || 0;
+          title = `「${t.name}」の中間キャッシュだけを消しますか？`;
+          body = `<p>${size(amount)} 減ります。deps・incremental・build・.fingerprint 等の中間ファイルだけを消し、作った exe は残します。</p>`;
         } else if (mode === "part") {
           amount = part.bytes;
           title = `「${t.name}」の ${part.name} を消しますか？`;
@@ -1369,7 +1484,7 @@
             title,
             body,
             `消す（${size(amount)}）`,
-            mode !== "incremental",
+            mode !== "incremental" && mode !== "old_14d" && mode !== "cache_only",
           ))
         )
           return;
@@ -1411,20 +1526,45 @@
         );
       }
 
-      // 作業フォルダをいくつか続けて消す（items: {path, name}、mode: incremental / all）
+      async function cleanAllOld(list) {
+        const amount = list.reduce((s, t) => s + (t.old_bytes || 0), 0);
+        const body =
+          `<p>${list.length} 個の作業フォルダから、14日以上使われていない古いビルド記録だけを消します。合わせて ${size(amount)} 減ります。</p>` +
+          `<p>最近のキャッシュと exe は残るため、次のビルドも速いままです。</p>`;
+        if (!(await ask("14日超の古い記録をまとめて消しますか？", body, `消す（${size(amount)}）`, false))) return;
+        await runCleans(
+          list.map((t) => ({ path: t.path, name: t.name })),
+          "old_14d",
+        );
+      }
+
+      async function cleanAllCacheOnly(list) {
+        const amount = list.reduce((s, t) => s + (t.cache_bytes || 0), 0);
+        const body =
+          `<p>${list.length} 個の作業フォルダから、中間キャッシュ（deps・incremental・build・.fingerprint 等）だけを消します。合わせて ${size(amount)} 減ります。</p>` +
+          `<p>作った exe は残ります。次のビルド時は部品から作り直します。</p>`;
+        if (!(await ask("中間キャッシュだけまとめて消しますか？", body, `消す（${size(amount)}）`, false))) return;
+        await runCleans(
+          list.map((t) => ({ path: t.path, name: t.name })),
+          "cache_only",
+        );
+      }
+
+      // 作業フォルダをいくつか続けて消す（items: {path, name}、mode: incremental / old_14d / cache_only / all）
       async function runCleans(items, mode) {
         busy = true;
         renderTargets();
         showWorking("消しています…");
         let freed = 0;
         const problems = [];
+        const kindLabel = mode === "incremental" ? "Rust の途中の記録" : mode === "old_14d" ? "14日超の古いビルド記録" : mode === "cache_only" ? "Rust の中間キャッシュ" : "Rust の作業フォルダ";
         for (const t of items) {
           try {
             const r = await invoke("clean_target", {
               path: t.path,
               mode,
               part: null,
-              label: `${t.name} の ${mode === "incremental" ? "Rust の途中の記録" : "Rust の作業フォルダ"}`,
+              label: `${t.name} の ${kindLabel}`,
             });
             if (!r.info) targets.delete(t.path);
             else if (targets.has(t.path)) targets.set(t.path, r.info);
@@ -2329,6 +2469,16 @@
           showMessage("bad", errText(e));
         }
       };
+      $("sharedTargetBtn").onclick = async () => {
+        const dir = $("projDir").textContent.trim();
+        if (!dir) return;
+        try {
+          const msg = await invoke("setup_shared_target", { dir });
+          showMessage("ok", esc(msg));
+        } catch (e) {
+          showMessage("bad", errText(e));
+        }
+      };
       $("projBtn").onclick = () => loadProjects();
 
       async function loadProjects() {
@@ -2338,6 +2488,7 @@
           const r = await invoke("list_projects");
           projLoaded = true;
           renderProjects(r);
+          renderInTargets();
           $("projStatus").textContent =
             `${r.projects.length} 個のフォルダを ${r.seconds.toFixed(1)} 秒で測りました。` +
             (r.loose_bytes ? `（フォルダに入っていないファイル ${size(r.loose_bytes)} は数えていません）` : "");
@@ -2462,11 +2613,11 @@
                 // 確認の窓・履歴にも、消すフォルダの名前を出す
                 it.title = title;
                 const btn = it.deletable
-                  ? `<button class="${it.level === "safe" ? "primary" : "danger"}" data-item="${i}:${j}">${esc(isTarget ? folder : it.title)}を消す（${size(it.bytes)}）</button>`
+                  ? `<span class="row">${isTarget ? `<button class="primary" data-inside="${esc(it.paths[0])}">中身をプロジェクト別に見る</button>` : ""}<button class="${it.level === "safe" ? "primary" : "danger"}" data-item="${i}:${j}">${esc(isTarget ? folder : it.title)}を消す（${size(it.bytes)}）</button></span>`
                   : `<span class="row">${it.kind === "view" ? `<button data-peek="${esc(it.paths[0])}">中の大きいものを見る</button>` : ""}<button data-open="${esc(it.paths[0])}">フォルダを開く</button></span>`;
                 return `<div class="item">
                   <div class="item-head"><span><span class="lv ${lvClass}">${lvLabel}</span> <b>${esc(title)}</b> ${size(it.bytes)} ${isTarget ? "" : where}</span>${btn}</div>
-                  ${isTarget ? `<div class="item-note">最後のビルド：${when(it.newest)}${folder.toLowerCase() === "target" ? "（ふだん使う作業フォルダ）" : it.used_by.length ? `　使われている所：${it.used_by.map((u) => `<code>${esc(u)}</code>`).join(" ")}` : "　<b>どのスクリプト・設定からも使われていません</b>（試しに作ったものかもしれません）"}</div>` : ""}
+                  ${isTarget ? `<div class="item-note">最後のビルド：${when(it.newest)}${it.shared ? "　<b>全プロジェクトの作業フォルダをひとまとめにした置き場です</b>（.cargo\\config.toml で決めています）" : folder.toLowerCase() === "target" ? "（ふだん使う作業フォルダ）" : it.used_by.length ? `　使われている所：${it.used_by.map((u) => `<code>${esc(u)}</code>`).join(" ")}` : "　<b>どのスクリプト・設定からも使われていません</b>（試しに作ったものかもしれません）"}</div>` : ""}
                   <div class="muted item-note">${esc(it.note)}${it.restore ? `　戻し方：<code>${esc(it.restore)}</code>` : ""}</div>
                   <div class="peek" hidden></div>
                 </div>`;
@@ -2525,6 +2676,7 @@
           const it = p.items[j];
           b.onclick = () => cleanItems(`「${p.name}」の${it.title}を消しますか？`, [it], it.level !== "safe");
         });
+        on("button[data-inside]", (b) => (b.onclick = () => showInside(b.dataset.inside)));
         on("button[data-safe]", (b) => {
           const p = shown[+b.dataset.safe];
           b.onclick = () => cleanItems(`「${p.name}」の「安全」をまとめて消しますか？`, safeOf(p), false);
@@ -2579,6 +2731,291 @@
             invoke("open_folder", { path: shown[+b.dataset.proj].path }).catch((e) => showMessage("bad", errText(e)));
         });
       }
+
+      // ---------- 作業フォルダの中身（プロジェクト別） ----------
+      let inside = null; // target_contents の答え
+      let inPath = null;
+      let inBusy = 0;
+      const inSel = new Set();
+      const inOpenSet = new Set();
+      const inMore = new Set();
+      const IN_LIMIT = 40;
+      const IN_KIND = {
+        incremental: ["途中の記録", "safe", "c-inc", "消しても、次のビルドで自分のコードを1回作り直すだけです（目安：数十秒〜数分）"],
+        own: ["自分のコードから作った部品", "rebuild", "c-own", "次のビルドで、このプロジェクトのコードを作り直します"],
+        dep: ["ダウンロードした部品", "rebuild", "c-dep", "次のビルドで、この部品と、これを使う部品を作り直します"],
+        exe: ["できあがった exe・dll", "rebuild", "c-out", "要る exe は先に別の場所へ写してください。次のビルドでまたできます"],
+        support: ["exe に付くファイル（調べる用の情報など）", "rebuild", "c-out", "アプリを動かすのには要りません。次のビルドでまたできます"],
+        keep: ["ここからは消さないもの", "view", "c-out", "設定や記録が入っていることがあります"],
+      };
+      const KIND_ORDER = ["incremental", "own", "dep", "exe", "support", "keep"];
+      const sumOf = (rows) => rows.filter((r) => !r.linked).reduce((a, r) => a + r.bytes, 0);
+
+      function inTargetList() {
+        const m = new Map();
+        if (lastProj) lastProj.projects.forEach((p) => p.items.filter((it) => it.kind === "rust_target").forEach((it) => m.set(it.paths[0].toLowerCase(), { path: it.paths[0], bytes: it.bytes })));
+        targets.forEach((t) => m.has(t.path.toLowerCase()) || m.set(t.path.toLowerCase(), { path: t.path, bytes: t.bytes }));
+        return [...m.values()].sort((a, b) => b.bytes - a.bytes);
+      }
+      function renderInTargets() {
+        const list = inTargetList();
+        $("inTargets").innerHTML = list.length
+          ? list
+              .map(
+                (t, i) =>
+                  `<button data-in="${i}" class="${inPath && t.path.toLowerCase() === inPath.toLowerCase() ? "on" : ""}" title="${esc(t.path)}">${esc(lastProj ? shortPath(t.path, lastProj.dir) : t.path)}　${size(t.bytes)}</button>`,
+              )
+              .join("")
+          : `<span class="muted">作業フォルダは見つかりませんでした。</span>`;
+        $("inTargets")
+          .querySelectorAll("button")
+          .forEach((b) => (b.onclick = () => loadInside(list[+b.dataset.in].path)));
+        // はじめの1回は、一番大きいものを出しておく
+        if (!inPath && list.length) loadInside(list[0].path);
+      }
+      function showInside(path) {
+        $("sec-inside").scrollIntoView({ behavior: "smooth" });
+        loadInside(path);
+      }
+
+      async function loadInside(path) {
+        const turn = ++inBusy;
+        if (path !== inPath) {
+          inside = null;
+          inMore.clear();
+          inOpenSet.clear();
+        }
+        inPath = path;
+        inSel.clear();
+        renderInTargets();
+        renderInside();
+        $("inStatus").textContent = "中身を測っています…（大きいと20秒ほどかかります）";
+        try {
+          const r = await invoke("target_contents", { path });
+          if (turn !== inBusy) return; // 測っている間に別のものを押した
+          inside = r;
+          const used = [...new Set(r.rows.map((x) => x.profile))].sort();
+          const cur = $("inProfile").value;
+          $("inProfile").innerHTML = `<option value="">すべて</option>` + used.map((p) => `<option value="${esc(p)}">${esc(p)}</option>`).join("");
+          $("inProfile").value = used.includes(cur) ? cur : "";
+          $("inFilters").hidden = false;
+          $("inStatus").textContent = `${r.path} を ${r.seconds.toFixed(1)} 秒で測りました。`;
+        } catch (e) {
+          if (turn !== inBusy) return;
+          inside = null;
+          $("inStatus").textContent = "";
+          showMessage("bad", errText(e));
+        }
+        renderInside();
+      }
+
+      // 行をプロジェクトごとに分ける
+      function inGroups() {
+        const q = $("inQ").value.trim().toLowerCase();
+        const prof = $("inProfile").value;
+        const g = new Map();
+        for (const r of inside.rows) {
+          if (prof && r.profile !== prof) continue;
+          if (q && !`${r.title} ${r.owner || ""} ${r.users.join(" ")}`.toLowerCase().includes(q)) continue;
+          const key = r.owner ? "p:" + r.owner : r.users.length === 1 ? "p:" + r.users[0] : r.users.length ? "shared" : "unknown";
+          if (!g.has(key)) g.set(key, { key, rows: [] });
+          g.get(key).rows.push(r);
+        }
+        const cmp = {
+          size: (a, b) => b.bytes - a.bytes,
+          old: (a, b) => (a.newest || 9e15) - (b.newest || 9e15),
+          name: (a, b) => a.title.localeCompare(b.title, "ja"),
+        }[$("inSort").value];
+        const list = [...g.values()].map((x) => {
+          x.rows.sort(cmp);
+          x.bytes = sumOf(x.rows);
+          x.newest = Math.max(...x.rows.map((r) => r.newest));
+          x.title = x.key === "shared" ? "いくつかのプロジェクトで使う部品" : x.key === "unknown" ? "どのプロジェクトのものか分からないもの" : x.key.slice(2);
+          x.isProject = x.key.startsWith("p:");
+          return x;
+        });
+        // 共通の部品・分からないものは、プロジェクトの後ろ
+        return list.sort((a, b) => b.isProject - a.isProject || cmp(a, b));
+      }
+
+      function renderInside() {
+        if (!inside) {
+          $("inSummary").innerHTML = "";
+          $("inGroups").innerHTML = "";
+          renderInBar();
+          return;
+        }
+        const groups = inGroups();
+        const off = busy ? "disabled" : "";
+        const shared = sumOf(inside.rows.filter((r) => !r.owner && r.users.length > 1));
+        $("inSummary").innerHTML =
+          `<span><span class="big">${size(inside.bytes)}</span>（全体）</span><span>${groups.filter((g) => g.isProject).length} 個のプロジェクト</span>` +
+          (shared ? `<span>うち、いくつかのプロジェクトで使う部品 <b>${size(shared)}</b></span>` : "");
+        $("inGroups").innerHTML =
+          groups
+            .map((g, gi) => {
+              const open = inOpenSet.has(g.key);
+              const kinds = KIND_ORDER.map((k) => [k, g.rows.filter((r) => r.what === k)]).filter(([, rows]) => rows.length);
+              const parts = kinds.map(([k, rows]) => [k, sumOf(rows)]).filter(([, b]) => b > 0);
+              const bar = parts.map(([k, b]) => `<span class="${IN_KIND[k][2]}" style="width:${(b / (g.bytes || 1)) * 100}%"></span>`).join("");
+              const legend = parts.map(([k, b]) => `<span><span class="sw ${IN_KIND[k][2]}"></span>${IN_KIND[k][0]} ${size(b)}</span>`).join("");
+              const inc = sumOf(g.rows.filter((r) => r.what === "incremental"));
+              const mid = sumOf(g.rows.filter((r) => ["incremental", "own", "dep"].includes(r.what)));
+              const what =
+                g.key === "shared"
+                  ? "2つ以上のプロジェクトが使っている部品です。消すと、使っているプロジェクト全部が次のビルドで作り直します。"
+                  : g.key === "unknown"
+                    ? "使っているプロジェクトの記録が見つからない部品です。プロジェクトの方の記録を消した後や、部品が新しくなった後に残ったものです。要るものは次のビルドで作り直します。"
+                    : "";
+              const body = open
+                ? kinds
+                    .map(([k, rows]) => {
+                      const id = g.key + "/" + k;
+                      const shown = inMore.has(id) ? rows : rows.slice(0, IN_LIMIT);
+                      const can = rows.filter((r) => r.deletable);
+                      return (
+                        `<div class="row between"><span class="in-head"><span class="lv ${LEVEL[IN_KIND[k][1]][1]}">${LEVEL[IN_KIND[k][1]][0]}</span> ${IN_KIND[k][0]}（${rows.length} 件・${size(sumOf(rows))}）</span>` +
+                        (can.length ? `<button data-pick="${gi}:${k}" ${off}>${can.every((r) => inSel.has(r.id)) ? "この欄を選ぶのをやめる" : "この欄を全部選ぶ"}</button>` : "") +
+                        `</div><div class="muted item-note">${IN_KIND[k][3]}</div>` +
+                        shown.map((r) => inRow(r, off)).join("") +
+                        (rows.length > shown.length ? `<div><button data-more="${esc(id)}">残り ${rows.length - shown.length} 件も出す</button></div>` : "")
+                      );
+                    })
+                    .join("")
+                : "";
+              return `<div class="target project ${g.isProject ? "is-rust" : ""} ${open ? "open" : ""}">
+                <div class="head"><span class="name">${esc(g.title)}</span><span class="size">${size(g.bytes)}</span></div>
+                <div class="stack">${bar}</div>
+                <div class="legend">${legend}</div>
+                ${what ? `<div class="muted item-note">${what}</div>` : ""}
+                <div class="row between">
+                  <span class="muted">最後の更新：${when(g.newest)}</span>
+                  <span class="row">
+                    ${inc ? `<button class="primary" data-gact="${gi}:inc" ${off}>途中の記録だけ消す（${size(inc)}）</button>` : ""}
+                    ${mid > inc ? `<button class="danger" data-gact="${gi}:mid" ${off}>中間ファイルを消す・exe は残す（${size(mid)}）</button>` : ""}
+                    <button data-gopen="${gi}" aria-expanded="${open}">${open ? "閉じる" : "1件ずつ見る"}</button>
+                  </span>
+                </div>
+                ${body ? `<div class="details">${body}</div>` : ""}
+              </div>`;
+            })
+            .join("") || `<p class="muted">${inside.rows.length ? "条件に合うものはありません。" : "この作業フォルダには何も入っていません。"}</p>`;
+
+        const on = (q, fn) => $("inGroups").querySelectorAll(q).forEach(fn);
+        on("[data-gopen]", (b) => {
+          const g = groups[+b.dataset.gopen];
+          b.onclick = () => {
+            if (!inOpenSet.delete(g.key)) inOpenSet.add(g.key);
+            renderInside();
+          };
+        });
+        on("[data-more]", (b) => {
+          b.onclick = () => {
+            inMore.add(b.dataset.more);
+            renderInside();
+          };
+        });
+        on("[data-pick]", (b) => {
+          const [gi, k] = b.dataset.pick.split(":");
+          const rows = groups[+gi].rows.filter((r) => r.what === k && r.deletable);
+          b.onclick = () => {
+            const all = rows.every((r) => inSel.has(r.id));
+            rows.forEach((r) => (all ? inSel.delete(r.id) : inSel.add(r.id)));
+            renderInside();
+          };
+        });
+        on("[data-gact]", (b) => {
+          const [gi, act] = b.dataset.gact.split(":");
+          const g = groups[+gi];
+          const want = act === "inc" ? ["incremental"] : ["incremental", "own", "dep"];
+          b.onclick = () => cleanInside(`「${g.title}」の${act === "inc" ? "途中の記録" : "中間ファイル"}を消しますか？`, g.rows.filter((r) => want.includes(r.what)));
+        });
+        on("input[data-row]", (c) => {
+          c.onchange = () => {
+            const id = +c.dataset.row;
+            if (c.checked) inSel.add(id);
+            else inSel.delete(id);
+            renderInBar();
+          };
+        });
+        on("[data-one]", (b) => {
+          const r = inside.rows.find((x) => x.id === +b.dataset.one);
+          b.onclick = () => cleanInside(`「${r.title}」を消しますか？`, [r]);
+        });
+        on("[data-where]", (b) => {
+          b.onclick = () => invoke("reveal_file", { path: b.dataset.where }).catch((e) => showMessage("bad", errText(e)));
+        });
+        renderInBar();
+      }
+
+      function inRow(r, off) {
+        const notes = [r.note];
+        if (r.count > 1) notes.push(`${r.count} 個をまとめています`);
+        if (!r.owner && r.users.length > 1) notes.push(`使っているプロジェクト：${r.users.join("、")}`);
+        if (r.linked) notes.push("中間ファイルと同じ実体なので、これだけ消しても空きは増えません");
+        return `<div class="in-row">
+          ${r.deletable ? `<input type="checkbox" data-row="${r.id}" ${inSel.has(r.id) ? "checked" : ""} ${off} aria-label="${esc(r.title)} を選ぶ" />` : `<span></span>`}
+          <div><span class="cat">${esc(r.profile)}</span><span class="name2">${esc(r.title)}</span><div class="muted item-note">${esc(notes.filter(Boolean).join("。"))}</div></div>
+          <span class="muted">${when(r.newest)}</span>
+          <b>${size(r.bytes)}</b>
+          <span class="row"><button data-where="${esc(r.path)}">場所を開く</button>${r.deletable ? `<button class="${r.what === "incremental" ? "primary" : "danger"}" data-one="${r.id}" ${off}>消す</button>` : ""}</span>
+        </div>`;
+      }
+
+      function renderInBar() {
+        const rows = inside ? inside.rows.filter((r) => inSel.has(r.id)) : [];
+        $("inBar").hidden = !rows.length;
+        if (!rows.length) return;
+        $("inBar").innerHTML =
+          `<b>${rows.length} 件（${size(sumOf(rows))}）を選んでいます</b><span class="row"><button id="inNone">選ぶのをやめる</button><button class="danger" id="inDel" ${busy ? "disabled" : ""}>選んだものを消す（${size(sumOf(rows))}）</button></span>`;
+        $("inNone").onclick = () => {
+          inSel.clear();
+          renderInside();
+        };
+        $("inDel").onclick = () => cleanInside(`選んだ ${rows.length} 件を消しますか？`, rows);
+      }
+
+      async function cleanInside(title, rows) {
+        if (busy || !inside || !rows.length) return;
+        const { path, gen } = inside;
+        const bytes = sumOf(rows);
+        const kinds = KIND_ORDER.filter((k) => rows.some((r) => r.what === k));
+        const affected = [...new Set(rows.flatMap((r) => (r.owner ? [r.owner] : r.users)))].sort();
+        const body =
+          `<p>${size(bytes)} 減る見込みです。</p>` +
+          kinds.map((k) => `<p><b>${IN_KIND[k][0]}</b>（${size(sumOf(rows.filter((r) => r.what === k)))}）：${IN_KIND[k][3]}</p>`).join("") +
+          (affected.length ? `<p>次のビルドで作り直すプロジェクト：<b>${affected.map(esc).join("、")}</b></p>` : "") +
+          (rows.length <= 5 ? rows.map((r) => `<p class="muted path">${esc(r.path)}${r.count > 1 ? ` ほか ${r.count - 1} 個` : ""}</p>`).join("") : "") +
+          `<p class="muted">ごみ箱に入らず、すぐ消えます。exe と同じ実体のものは、exe を残すとその分は減りません。</p>`;
+        if (!(await ask(title, body, `消す（${size(bytes)}）`, kinds.some((k) => k !== "incremental")))) return;
+        busy = true;
+        renderTargets();
+        renderInside();
+        showWorking("消しています…");
+        try {
+          const name = path.split("\\").pop();
+          const what = rows.length === 1 ? rows[0].title : title.replace(/^「(.*?)」の/, "$1 の ").replace(/を消しますか？$/, "");
+          const r = await invoke("clean_contents", { path, gen, ids: rows.map((x) => x.id), label: `${name} の ${what}` });
+          const freed = r.disk_freed != null && r.disk_freed > 0 ? r.disk_freed : 0;
+          showMessage(
+            r.failed ? "warn" : "ok",
+            (freed ? `空きが <b>${size(freed)}</b> 増えました。` : "消しました（同じ実体が残っているなどで、空きは増えていません）。") +
+              (r.failed ? `<br>使用中などで消せなかったファイルが ${r.failed} 個あります（例：${esc(r.first_error || "")}）。` : ""),
+          );
+        } catch (e) {
+          showMessage("bad", errText(e));
+        } finally {
+          busy = false;
+          hideWorking();
+          renderTargets();
+          await loadInside(path);
+          afterChange();
+        }
+      }
+      ["inSort", "inProfile"].forEach((id) => ($(id).onchange = renderInside));
+      $("inQ").oninput = renderInside;
+      $("inReload").onclick = () => inPath && loadInside(inPath);
+      $("inOpen").onclick = () => inPath && invoke("open_folder", { path: inPath }).catch((e) => showMessage("bad", errText(e)));
 
       // ---------- はじめ ----------
       (async () => {

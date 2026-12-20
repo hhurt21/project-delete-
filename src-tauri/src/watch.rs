@@ -147,7 +147,7 @@ pub fn run_check() {
         if d.free >= limit {
             continue;
         }
-        if s.time - last.get(&d.drive).copied().unwrap_or(0) < 24 * 3600_000 {
+        if s.time - last.get(&d.drive).copied().unwrap_or(0) < 24 * 3_600_000 {
             continue;
         }
         toast(

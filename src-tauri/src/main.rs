@@ -4,6 +4,7 @@
 use crate::ssort::SSort;
 mod ssort;
 mod caches;
+mod contents;
 mod fsops;
 mod history;
 mod apps;
@@ -239,6 +240,9 @@ struct App {
     allowed: Mutex<HashMap<String, Kind>>,
     scanning: AtomicBool,
     cancel: AtomicBool,
+    /// 中身を1件ずつ出した作業フォルダ（場所 → 回の番号と並び）。ここに出したものだけ消せる
+    contents: Mutex<HashMap<String, (u64, Vec<contents::Row>)>>,
+    contents_gen: AtomicU64,
 }
 
 type Shared = Arc<App>;
@@ -360,15 +364,17 @@ fn under(path: &Path, dir: &Path) -> bool {
 
 /// 消してはいけない理由（無ければ None）
 fn busy_reason(target: &Path) -> Option<String> {
-    if let Some(why) = running_under(target) {
-        return Some(why);
-    }
-    // ビルド中は cargo が .cargo-lock を握っている
+    running_under(target).or_else(|| building(target))
+}
+
+/// ビルド中なら、その理由。cargo はビルド中これらのファイルを握っている（新しい cargo は2つに分かれた）
+fn building(target: &Path) -> Option<String> {
     for dir in lock_dirs(target) {
-        let lock = dir.join(".cargo-lock");
-        if let Ok(f) = fs::OpenOptions::new().read(true).write(true).open(&lock) {
-            if let Err(fs::TryLockError::WouldBlock) = f.try_lock() {
-                return Some("いまビルド中です（cargo が使っています）。ビルドが終わってからもう一度押してください".into());
+        for name in [".cargo-lock", ".cargo-build-lock", ".cargo-artifact-lock"] {
+            if let Ok(f) = fs::OpenOptions::new().read(true).write(true).open(dir.join(name)) {
+                if let Err(fs::TryLockError::WouldBlock) = f.try_lock() {
+                    return Some("いまビルド中です（cargo が使っています）。ビルドが終わってからもう一度押してください".into());
+                }
             }
         }
     }
@@ -419,7 +425,37 @@ fn run_clean(app: &AppHandle, dirs: Vec<PathBuf>, drive_of: &Path) -> CleanResul
             }
         });
         for d in &dirs {
-            fsops::remove_tree(d, &prog);
+            if d.is_file() {
+                fsops::remove_file_counted(d, &prog);
+            } else {
+                fsops::remove_tree(d, &prog);
+            }
+        }
+        done.store(true, Ordering::Relaxed);
+    });
+    let after = fsops::free_space(drive_of);
+    let first_error = prog.first_error.lock().unwrap().clone();
+    CleanResult {
+        freed: prog.freed.load(Ordering::Relaxed),
+        disk_freed: before.zip(after).map(|(b, a)| a as i64 - b as i64),
+        failed: prog.failed.load(Ordering::Relaxed),
+        first_error,
+    }
+}
+
+fn run_clean_old(app: &AppHandle, dirs: Vec<PathBuf>, cutoff_ms: i64, drive_of: &Path) -> CleanResult {
+    let before = fsops::free_space(drive_of);
+    let prog = fsops::Progress::default();
+    let done = AtomicBool::new(false);
+    std::thread::scope(|sc| {
+        sc.spawn(|| {
+            while !done.load(Ordering::Relaxed) {
+                let _ = app.emit("clean-progress", prog.freed.load(Ordering::Relaxed));
+                std::thread::sleep(Duration::from_millis(250));
+            }
+        });
+        for d in &dirs {
+            fsops::remove_old_files(d, cutoff_ms, &prog);
         }
         done.store(true, Ordering::Relaxed);
     });
@@ -466,8 +502,18 @@ async fn clean_target(
         if let Some(why) = busy_reason(&target) {
             return Err(why);
         }
+        if mode == "old_14d" {
+            let dirs = scan::old_cache_dirs(&target);
+            let cutoff = scan::old_cutoff_ms();
+            let count = dirs.len();
+            let result = run_clean_old(&app, dirs, cutoff, &target);
+            history::add(label.as_deref().unwrap_or("14日超の古いビルド記録"), freed_of(&result), count);
+            let info = if target.is_dir() { Some(scan::inspect(&target)) } else { None };
+            return Ok(CleanReply { result, info });
+        }
         let dirs = match mode.as_str() {
             "incremental" => scan::incremental_dirs(&target),
+            "cache_only" => scan::old_cache_dirs(&target),
             "part" => {
                 let name = part.ok_or("どのフォルダか分かりません")?;
                 let p = target.join(&name);
@@ -485,6 +531,82 @@ async fn clean_target(
         history::add(label.as_deref().unwrap_or("Rust の作業フォルダ"), freed_of(&result), count);
         let info = if target.is_dir() { Some(scan::inspect(&target)) } else { None };
         Ok(CleanReply { result, info })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+// ---------- 作業フォルダの中身（プロジェクト別・1件ずつ） ----------
+
+#[tauri::command]
+async fn target_contents(shared: State<'_, Shared>, path: String) -> Result<contents::Contents, String> {
+    let target = PathBuf::from(&path);
+    if !shared.found.lock().unwrap().contains(&key(&target)) || !scan::is_cargo_target(&target) {
+        return Err("一覧で見つけた Rust の作業フォルダではありません。「測り直す」を押してください".into());
+    }
+    let gen = shared.contents_gen.fetch_add(1, Ordering::SeqCst) + 1;
+    let base = PathBuf::from(load_settings().projects_dir);
+    let t = target.clone();
+    let c = tauri::async_runtime::spawn_blocking(move || contents::list(&t, &base, gen)).await.map_err(|e| e.to_string())?;
+    let mut all = shared.contents.lock().unwrap();
+    // 後から測り始めた方を残す
+    if all.get(&key(&target)).is_none_or(|(g, _)| *g < gen) {
+        all.insert(key(&target), (gen, c.rows.clone()));
+    }
+    Ok(c)
+}
+
+/// 中身の一覧で選んだものだけ消す
+#[tauri::command]
+async fn clean_contents(
+    app: AppHandle,
+    shared: State<'_, Shared>,
+    path: String,
+    gen: u64,
+    ids: Vec<usize>,
+    label: String,
+) -> Result<CleanResult, String> {
+    let target = PathBuf::from(&path);
+    if !scan::is_cargo_target(&target) {
+        return Err("Rust の作業フォルダではないので消しません".into());
+    }
+    let paths: Vec<PathBuf> = {
+        let all = shared.contents.lock().unwrap();
+        let rows = match all.get(&key(&target)) {
+            Some((g, rows)) if *g == gen => rows,
+            _ => return Err("一覧が古くなっています。「測り直す」を押してください".into()),
+        };
+        let pick: HashSet<usize> = ids.into_iter().collect();
+        rows.iter().filter(|r| r.deletable && pick.contains(&r.id)).flat_map(|r| r.paths.iter().cloned()).collect()
+    };
+    if paths.is_empty() {
+        return Err("消すものが選ばれていません".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Some(why) = building(&target) {
+            return Err(why);
+        }
+        // 選んだものの中で動いているプログラムだけを見る（ほかのプロジェクトが動いていても消せる）
+        let procs = procs::list();
+        let hit: Vec<&procs::Proc> = procs
+            .iter()
+            .filter(|p| p.path.as_deref().is_some_and(|x| under(x, &target) && paths.iter().any(|d| key(d) == key(x) || under(x, d))))
+            .collect();
+        if !hit.is_empty() {
+            procs::remember(&hit);
+            let names: Vec<String> = hit.iter().map(|p| p.name.clone()).collect();
+            return Err(format!("選んだものの中のプログラムが動いています（{}）。閉じてからもう一度押してください", names.join("、")));
+        }
+        let paths: Vec<PathBuf> = paths.into_iter().filter(|p| under(p, &target) && p.exists()).collect();
+        let count = paths.len();
+        let parents: HashSet<PathBuf> = paths.iter().filter_map(|p| p.parent().map(Path::to_path_buf)).collect();
+        let result = run_clean(&app, paths, &target);
+        // 部品の名前のフォルダが空になったら片づける（中身があれば何も起きない）
+        for p in parents.iter().filter(|p| p.parent().and_then(|x| x.file_name()).is_some_and(|n| n == "build")) {
+            let _ = fs::remove_dir(p);
+        }
+        history::add(&label, freed_of(&result), count);
+        Ok(result)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -913,6 +1035,66 @@ fn reveal_file(path: String) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+/// config.toml に target-dir を足した中身。もう決めてあれば None、自動で足せない書き方なら Err
+fn with_target_dir(cur: &str, dir: &str) -> Result<Option<String>, String> {
+    let code = |l: &str| l.split('#').next().unwrap_or("").trim().to_string();
+    if cur.lines().any(|l| code(l).contains("target-dir")) {
+        return Ok(None);
+    }
+    // build = { … } や build.jobs = 2 の書き方には、[build] を足すと壊れる
+    if cur.lines().any(|l| code(l).strip_prefix("build").is_some_and(|r| r.trim_start().starts_with(['=', '.']))) {
+        return Err("config.toml の書き方が特別なので、自動では足せません。build の設定に target-dir を自分で足してください".into());
+    }
+    let nl = if cur.contains("\r\n") { "\r\n" } else { "\n" };
+    let line = format!("target-dir = \"{dir}\"{nl}");
+    // [build] がもうあれば、その中に足す（同じ欄が2つあると cargo が読めない）
+    let mut out = String::new();
+    let mut added = false;
+    for l in cur.split_inclusive('\n') {
+        out.push_str(l);
+        if !added && code(l).replace(' ', "") == "[build]" {
+            if !l.ends_with('\n') {
+                out.push_str(nl);
+            }
+            out.push_str(&line);
+            added = true;
+        }
+    }
+    if !added {
+        if !out.is_empty() && !out.ends_with('\n') {
+            out.push_str(nl);
+        }
+        if !out.is_empty() {
+            out.push_str(nl);
+        }
+        out.push_str(&format!("[build]{nl}{line}"));
+    }
+    Ok(Some(out))
+}
+
+#[tauri::command]
+fn setup_shared_target(dir: String) -> Result<String, String> {
+    let base = PathBuf::from(&dir);
+    if !base.is_dir() {
+        return Err("フォルダが見つかりません".into());
+    }
+    let cargo_dir = base.join(".cargo");
+    let cfg = cargo_dir.join("config.toml");
+    let shared = base.join("_cargo-target");
+    let shared_str = shared.display().to_string().replace('\\', "/");
+    if cfg.is_file() {
+        let cur = fs::read_to_string(&cfg).map_err(|e| e.to_string())?;
+        let Some(out) = with_target_dir(&cur, &shared_str)? else {
+            return Ok(format!("すでに共有 target が設定されています（{}）", cfg.display()));
+        };
+        fs::write(&cfg, out).map_err(|e| e.to_string())?;
+        return Ok(format!("共有 target を追記しました（{}）", cfg.display()));
+    }
+    fs::create_dir_all(&cargo_dir).map_err(|e| e.to_string())?;
+    fs::write(&cfg, format!("[build]\ntarget-dir = \"{shared_str}\"\n")).map_err(|e| e.to_string())?;
+    Ok(format!("共有 target を設定しました（{} → {}）", cfg.display(), shared_str))
+}
+
 /// 全プロジェクトの「安全」を消す（自動そうじ用・画面なし）
 fn clean_projects_safe() -> (u64, usize) {
     let dir = PathBuf::from(load_settings().projects_dir);
@@ -958,6 +1140,8 @@ fn main() {
             start_scan,
             cancel_scan,
             clean_target,
+            target_contents,
+            clean_contents,
             open_folder,
             get_caches,
             clean_cache,
@@ -983,7 +1167,29 @@ fn main() {
             test_toast,
             apply_profile_advice,
             reveal_file,
+            setup_shared_target,
         ])
         .run(tauri::generate_context!())
         .expect("起動できませんでした");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::with_target_dir;
+
+    #[test]
+    fn target_dir_goes_into_the_existing_build_section() {
+        let add = |s: &str| with_target_dir(s, "D:/x/_cargo-target").unwrap();
+        assert_eq!(add("").as_deref(), Some("[build]\ntarget-dir = \"D:/x/_cargo-target\"\n"));
+        assert_eq!(
+            add("[build] # 設定\r\njobs = 2\r\n\r\n[net]\r\n").as_deref(),
+            Some("[build] # 設定\r\ntarget-dir = \"D:/x/_cargo-target\"\r\njobs = 2\r\n\r\n[net]\r\n")
+        );
+        assert_eq!(add("[build]").as_deref(), Some("[build]\ntarget-dir = \"D:/x/_cargo-target\"\n"));
+        assert_eq!(add("[net]\nretry = 3").as_deref(), Some("[net]\nretry = 3\n\n[build]\ntarget-dir = \"D:/x/_cargo-target\"\n"));
+        assert_eq!(add("[build]\ntarget-dir = \"y\"\n"), None);
+        assert!(add("# target-dir はまだ\n").is_some());
+        assert!(with_target_dir("build.jobs = 2\n", "x").is_err());
+        assert!(with_target_dir("build = { jobs = 2 }\n", "x").is_err());
+    }
 }
