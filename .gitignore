@@ -5,3 +5,8 @@ src-tauri/gen/
 # その他
 *.log
 Thumbs.db
+
+# Rust
+target/
+**/*.rs.bk
+*.pdb
