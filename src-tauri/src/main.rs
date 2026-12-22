@@ -4,6 +4,7 @@
 use crate::ssort::SSort;
 mod ssort;
 mod caches;
+mod consolidate;
 mod contents;
 mod fsops;
 mod history;
@@ -1114,6 +1115,17 @@ fn clean_projects_safe() -> (u64, usize) {
     (prog.freed.load(Ordering::Relaxed), count)
 }
 
+#[tauri::command]
+async fn consolidate_status() -> Result<consolidate::Status, String> {
+    let dir = PathBuf::from(load_settings().projects_dir);
+    tauri::async_runtime::spawn_blocking(move || consolidate::status(&dir)).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn consolidate_apply() -> Result<(), String> {
+    consolidate::apply(Path::new(&load_settings().projects_dir))
+}
+
 fn main() {
     // タスク スケジューラーから（画面を出さない）
     let args: Vec<String> = std::env::args().collect();
@@ -1137,6 +1149,8 @@ fn main() {
             reset_roots,
             pick_projects_dir,
             list_projects,
+            consolidate_status,
+            consolidate_apply,
             start_scan,
             cancel_scan,
             clean_target,

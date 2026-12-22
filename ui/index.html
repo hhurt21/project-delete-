@@ -1011,6 +1011,11 @@
           <label><input type="checkbox" id="projOnlyItems" /> 片づけられるものがあるフォルダだけ出す</label>
         </div>
         <div class="projects" id="projects"></div>
+        <div class="row">
+        <button id="consBtn">ビルド先を _cargo-target にまとめる</button>
+        <span class="muted">PC を変えたあとなどに押します。置き場の .cargo\config.toml を書きます。</span>
+        </div>
+        <div class="status muted" id="consStatus"></div>
       </section>
 
       <section id="sec-inside">
@@ -3018,6 +3023,34 @@
       $("inOpen").onclick = () => inPath && invoke("open_folder", { path: inPath }).catch((e) => showMessage("bad", errText(e)));
 
       // ---------- はじめ ----------
+      $("consBtn").onclick = async () => {
+        try {
+          $("consStatus").textContent = "確かめています…";
+          let st = await invoke("consolidate_status");
+          if (!st.done) {
+            const body = `<p class="path">${esc(st.config_path)}</p><p>ビルド先：${esc(st.current || "（まとめていない）")} → <b>${esc(st.wanted)}</b></p><p class="muted">次のビルドは1回だけ全部作り直しになります。各プロジェクトのファイルは変えません。</p>`;
+            if (!(await ask("ビルド先を1つにまとめますか？", body, "まとめる", false))) {
+              $("consStatus").textContent = "";
+              return;
+            }
+            await invoke("consolidate_apply");
+            st = await invoke("consolidate_status");
+          }
+          const list = (a) => `<ul>${a.map((x) => `<li class="path">${x}</li>`).join("")}</ul>`;
+          $("consStatus").innerHTML =
+            `まとめています：<span class="path">${esc(st.current)}</span>` +
+            (st.env ? `<br>環境変数 CARGO_TARGET_DIR（${esc(st.env)}）が優先されます。消してください。` : "") +
+            (st.overrides.length ? `<br>次のファイルは別の場所を指しています（target-dir の行を消すとまとまります）：${list(st.overrides.map(esc))}` : "") +
+            (st.old_targets.length
+              ? `<br>まとめる前の作業フォルダが残っています（下の各プロジェクトのカードから消せます）：${list(st.old_targets.map((t) => `${esc(t.path)}（${size(t.bytes)}）`))}`
+              : "");
+          loadProjects();
+        } catch (e) {
+          $("consStatus").textContent = "";
+          showMessage("bad", errText(e));
+        }
+      };
+
       (async () => {
         const s = await invoke("get_settings");
         renderRoots(s);
